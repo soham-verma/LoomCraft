@@ -35,34 +35,87 @@
 .mode-toggle-wrap {
   display: flex;
   gap: 4px;
+  border-bottom: 2px solid transparent;
 }
 
 .mode-toggle-btn {
-  padding: 8px 14px;
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 8px 4px;
+  margin-right: 20px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   color: var(--text-muted);
-  font-size: 0.85rem;
-  font-weight: 500;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: color 0.15s, border-color 0.15s;
 }
 
 .mode-toggle-btn:hover {
+  color: var(--text);
+}
+
+.mode-toggle-active {
+  background: transparent;
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.mode-toggle-active:hover {
+  background: transparent;
+  color: var(--accent-hover);
+  border-bottom-color: var(--accent-hover);
+}
+
+.toolbar-right-group {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.btn-change-project-connector {
+  padding: 8px 12px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.btn-change-project-connector:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.mode-toggle-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+.assembly-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.mode-toggle-active:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: #fff;
+.assembly-name-wrap label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.assembly-name-input {
+  padding: 8px 12px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.9rem;
+  min-width: 220px;
+}
+
+.assembly-name-input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .cable-connectors-wrap {
@@ -395,10 +448,174 @@
   color: #dc3545;
 }
 
+.linking-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 24px;
+  background: rgba(88, 166, 255, 0.14);
+  border-bottom: 1px solid var(--accent);
+  color: var(--text);
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.linking-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: linkingDotPulse 1.1s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes linkingDotPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(1.3); }
+}
+
+.linking-banner-src {
+  margin-left: auto;
+  font-family: monospace;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.linking-banner-cancel {
+  padding: 6px 14px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.linking-banner-cancel:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
 .app-main {
   flex: 1;
   display: flex;
   overflow: hidden;
+}
+
+.connector-library-sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.connector-library-title {
+  margin: 0 0 12px 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.connector-library-list {
+  list-style: none;
+  margin: 0 0 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.connector-library-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.connector-library-item-index {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.connector-library-item-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 0.85rem;
+  padding: 2px 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-library-item-name:hover {
+  background: rgba(88, 166, 255, 0.12);
+  color: var(--accent);
+}
+
+.connector-library-item-remove {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.connector-library-item-remove:hover {
+  border-color: #dc3545;
+  color: #dc3545;
+}
+
+.connector-library-add {
+  margin-top: auto;
+  padding: 10px 14px;
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.connector-library-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.connector-library-arrange {
+  margin-top: 8px;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.connector-library-arrange:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .app-canvas {
@@ -489,5 +706,17 @@
   }
   .cable-connectors-wrap {
     gap: 8px;
+  }
+  .connector-library-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .linking-banner {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+  .linking-banner-src {
+    margin-left: 0;
   }
 }

@@ -5,7 +5,7 @@ import './ConnectorView.css'
 
 const SVG_PADDING = 60
 
-function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelectPin }) {
+function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelectPin, getLinkInfo }) {
   // Geometry only depends on the connector identity; memoize so we don't
   // rebuild position arrays on every selection or pin update.
   const { positions, bounds, width, height, shape } = useMemo(() => {
@@ -24,6 +24,8 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
   if (!connector || !bounds) return null
 
   const svgPadding = SVG_PADDING
+  const polarized = !!connector.polarized
+  const isBarrel = shape === 'jack35mm' && !!connector.barrel
 
   const handlePinKey = (e, pinNumber) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -48,6 +50,18 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
         })()
       : null
 
+  // Contact-band rings for a 3.5mm-style plug (audio jack) — visually distinguishes
+  // tip/ring/sleeve segments so the shape reads as "a jack", not a generic pill.
+  const jackBands = useMemo(() => {
+    if (shape !== 'jack35mm' || isBarrel || positions.length < 2) return []
+    const sorted = [...positions].sort((a, b) => a.x - b.x)
+    const bands = []
+    for (let i = 0; i < sorted.length - 1; i++) {
+      bands.push((sorted[i].x + sorted[i + 1].x) / 2)
+    }
+    return bands
+  }, [shape, isBarrel, positions])
+
   return (
     <div className="connector-view">
       <svg
@@ -64,26 +78,128 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
             </feMerge>
           </filter>
           <linearGradient id="shell-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#3d4f5f" />
-            <stop offset="100%" stopColor="#2a3544" />
+            <stop offset="0%" stopColor="#4a5d6f" />
+            <stop offset="12%" stopColor="#3d4f5f" />
+            <stop offset="100%" stopColor="#242e3a" />
+          </linearGradient>
+          <radialGradient id="pin-socket-gradient" cx="35%" cy="35%" r="65%">
+            <stop offset="0%" stopColor="#0a0e13" />
+            <stop offset="70%" stopColor="#161d26" />
+            <stop offset="100%" stopColor="#232d38" />
+          </radialGradient>
+          <radialGradient id="bullet-gradient" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stopColor="#e8c874" />
+            <stop offset="55%" stopColor="#b8944a" />
+            <stop offset="100%" stopColor="#6e5527" />
+          </radialGradient>
+          <linearGradient id="barrel-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#c9ccd1" />
+            <stop offset="50%" stopColor="#7d828b" />
+            <stop offset="100%" stopColor="#4a4e56" />
           </linearGradient>
         </defs>
 
-        {/* Connector shell: dsub, singleRow, jack35mm (pill), or power3Triangle */}
-        <g transform={`translate(${svgPadding + bounds.x}, ${svgPadding + bounds.y})`}>
-          {shape === 'jack35mm' ? (
-            <rect
-              className="connector-shell"
-              x={0}
-              y={0}
-              width={bounds.width}
-              height={bounds.height}
-              rx={bounds.height / 2}
-              ry={bounds.height / 2}
-              fill="url(#shell-gradient)"
-              stroke="var(--border)"
-              strokeWidth="2"
-            />
+        {/* Connector shell: dsub, singleRow, jack35mm (pill/barrel), power3Triangle, or xtBullet */}
+        <g
+          className="connector-shell-group"
+          transform={`translate(${svgPadding + bounds.x}, ${svgPadding + bounds.y})`}
+        >
+          {shape === 'xtBullet' ? (
+            <>
+              <rect
+                className="connector-shell"
+                x={0}
+                y={0}
+                width={bounds.width}
+                height={bounds.height}
+                rx={10}
+                ry={10}
+                fill="url(#shell-gradient)"
+                stroke="var(--border)"
+                strokeWidth="2"
+              />
+              {positions.map((p) => (
+                <circle
+                  key={p.pinNumber}
+                  cx={p.x - bounds.x}
+                  cy={p.y - bounds.y}
+                  r={PIN_RADIUS + 3}
+                  fill="url(#bullet-gradient)"
+                  stroke="#4a3c1c"
+                  strokeWidth="1"
+                />
+              ))}
+            </>
+          ) : shape === 'jack35mm' ? (
+            <>
+              {isBarrel ? (
+                <>
+                  {/* Barrel jack: cylindrical shaft with a solid tip cap on the left */}
+                  <rect
+                    className="connector-shell"
+                    x={bounds.height / 2}
+                    y={bounds.height * 0.18}
+                    width={bounds.width - bounds.height / 2}
+                    height={bounds.height * 0.64}
+                    rx={4}
+                    fill="url(#barrel-gradient)"
+                    stroke="var(--border)"
+                    strokeWidth="1.5"
+                  />
+                  <circle
+                    cx={bounds.height / 2}
+                    cy={bounds.height / 2}
+                    r={bounds.height / 2}
+                    fill="url(#barrel-gradient)"
+                    stroke="var(--border)"
+                    strokeWidth="1.5"
+                  />
+                  <circle
+                    cx={bounds.height / 2}
+                    cy={bounds.height / 2}
+                    r={bounds.height / 5}
+                    fill="#20262e"
+                  />
+                </>
+              ) : (
+                <>
+                  <rect
+                    className="connector-shell"
+                    x={0}
+                    y={0}
+                    width={bounds.width}
+                    height={bounds.height}
+                    rx={bounds.height / 2}
+                    ry={bounds.height / 2}
+                    fill="url(#shell-gradient)"
+                    stroke="var(--border)"
+                    strokeWidth="2"
+                  />
+                  {/* Contact-band rings between pins so it reads as tip/ring/sleeve */}
+                  {jackBands.map((bx, i) => (
+                    <line
+                      key={i}
+                      x1={bx - bounds.x}
+                      x2={bx - bounds.x}
+                      y1={2}
+                      y2={bounds.height - 2}
+                      stroke="#0d1117"
+                      strokeWidth="2.5"
+                      opacity="0.7"
+                    />
+                  ))}
+                  {/* Rounded tip cap on the left end of the plug */}
+                  <circle
+                    cx={bounds.height / 2}
+                    cy={bounds.height / 2}
+                    r={bounds.height / 2 - 3}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.15)"
+                    strokeWidth="1.5"
+                  />
+                </>
+              )}
+            </>
           ) : shape === 'power3Triangle' && trianglePath ? (
             <path
               className="connector-shell"
@@ -99,8 +215,8 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
               y={0}
               width={bounds.width}
               height={bounds.height}
-              rx={8}
-              ry={8}
+              rx={6}
+              ry={6}
               fill="url(#shell-gradient)"
               stroke="var(--border)"
               strokeWidth="2"
@@ -114,6 +230,15 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
               strokeWidth="2"
             />
           )}
+          {/* Top-edge highlight for a beveled, less-flat metal look */}
+          {shape === 'dsub' && (
+            <path
+              d={`M 6 5 L ${bounds.width - 6} 5`}
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="1.5"
+              fill="none"
+            />
+          )}
         </g>
 
         {/* Pins */}
@@ -123,6 +248,13 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
             const color = state?.color ?? '#6c757d'
             const label = state?.label ?? `Pin ${pinNumber}`
             const isSelected = selectedPinNumber === pinNumber
+            const linkedTo = getLinkInfo?.(pinNumber) ?? null
+            const socketShape = shape !== 'xtBullet'
+            // PCB-footprint convention: pin 1 gets a square pad, every other
+            // pin is round — the same cue used on the board silkscreen, so it
+            // matches how these connectors are actually identified in practice.
+            const isPinOneSquare = polarized && pinNumber === 1
+            const socketR = PIN_RADIUS + 3
             return (
               <g
                 key={pinNumber}
@@ -132,25 +264,64 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                 onKeyDown={(e) => handlePinKey(e, pinNumber)}
                 role="button"
                 tabIndex={0}
-                aria-label={`Pin ${pinNumber}: ${label}`}
+                aria-label={`Pin ${pinNumber}: ${label}${isPinOneSquare ? ' (pin 1, square pad)' : ''}${linkedTo ? `, linked to connector ${linkedTo.connectorIndex + 1} pin ${linkedTo.pinNumber}` : ''}`}
                 aria-pressed={isSelected}
               >
                 <g className="pin-zoom">
-                  <circle
-                    className={`pin-circle ${isSelected ? 'pin-selected' : ''}`}
-                    cx={0}
-                    cy={0}
-                    r={PIN_RADIUS}
-                    fill={color}
-                    stroke={isSelected ? '#fff' : 'rgba(0,0,0,0.3)'}
-                    strokeWidth={isSelected ? 3 : 1}
-                    filter={isSelected ? 'url(#pin-glow)' : undefined}
-                  />
+                  {socketShape && (
+                    isPinOneSquare ? (
+                      <rect
+                        className="pin-socket"
+                        x={-socketR}
+                        y={-socketR}
+                        width={socketR * 2}
+                        height={socketR * 2}
+                        rx={3}
+                        fill="url(#pin-socket-gradient)"
+                      />
+                    ) : (
+                      <circle
+                        className="pin-socket"
+                        cx={0}
+                        cy={0}
+                        r={socketR}
+                        fill="url(#pin-socket-gradient)"
+                      />
+                    )
+                  )}
+                  {isPinOneSquare ? (
+                    <rect
+                      className={`pin-circle ${isSelected ? 'pin-selected' : ''}`}
+                      x={-PIN_RADIUS}
+                      y={-PIN_RADIUS}
+                      width={PIN_RADIUS * 2}
+                      height={PIN_RADIUS * 2}
+                      rx={2}
+                      fill={color}
+                      stroke={isSelected ? '#fff' : linkedTo ? 'var(--accent)' : 'rgba(0,0,0,0.3)'}
+                      strokeWidth={isSelected ? 3 : linkedTo ? 2 : 1}
+                      filter={isSelected ? 'url(#pin-glow)' : undefined}
+                    />
+                  ) : (
+                    <circle
+                      className={`pin-circle ${isSelected ? 'pin-selected' : ''}`}
+                      cx={0}
+                      cy={0}
+                      r={PIN_RADIUS}
+                      fill={color}
+                      stroke={isSelected ? '#fff' : linkedTo ? 'var(--accent)' : 'rgba(0,0,0,0.3)'}
+                      strokeWidth={isSelected ? 3 : linkedTo ? 2 : 1}
+                      filter={isSelected ? 'url(#pin-glow)' : undefined}
+                    />
+                  )}
+                  {linkedTo && !isSelected && (
+                    <circle cx={0} cy={0} r={PIN_RADIUS + 4} fill="none" stroke="var(--accent)" strokeWidth="1" opacity="0.6" />
+                  )}
                 </g>
                 <text
                   className="pin-number-label"
                   x={0}
-                  y={-PIN_RADIUS - 4}
+                  y={-PIN_RADIUS - 4 - (shape !== 'xtBullet' ? 2 : 0)}
                   textAnchor="middle"
                   fill="var(--text-muted)"
                 >
@@ -171,6 +342,7 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
               .map(({ pinNumber }) => {
                 const state = getPinState(pinNumber)
                 const label = state?.label ?? `Pin ${pinNumber}`
+                const linkedTo = getLinkInfo?.(pinNumber) ?? null
                 return (
                   <div
                     key={pinNumber}
@@ -182,6 +354,11 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                   >
                     <span className="pin-label-num">{pinNumber}</span>
                     <span className="pin-label-text" title={label}>{label}</span>
+                    {linkedTo && (
+                      <span className="pin-label-link" title={`Linked to connector ${linkedTo.connectorIndex + 1}, pin ${linkedTo.pinNumber}`}>
+                        → C{linkedTo.connectorIndex + 1}:{linkedTo.pinNumber}
+                      </span>
+                    )}
                   </div>
                 )
               })}

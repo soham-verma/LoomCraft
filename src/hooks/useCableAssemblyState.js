@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useConnectorState } from './useConnectorState'
 import { CONNECTOR_TYPES, DB25_HYP_SEED_CONFIG } from '../connectors/config'
+import { computeAutoLayout } from '../connectors/autoLayout'
 
 const CABLE_STORAGE_KEY = 'connector-cable-assembly'
 const STORAGE_KEY = 'connector-pin-tool'
@@ -90,6 +91,21 @@ function migratePinLinks(links) {
       next[k] = value
       next[value] = k
     }
+  })
+  return next
+}
+
+function sanitizePositions(obj) {
+  if (!obj || typeof obj !== 'object') return {}
+  const next = {}
+  Object.entries(obj).forEach(([key, val]) => {
+    const idx = Number(key)
+    if (!Number.isFinite(idx) || idx < 0) return
+    if (!val || typeof val !== 'object') return
+    const x = Number(val.x)
+    const y = Number(val.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    next[String(idx)] = { x, y }
   })
   return next
 }
@@ -186,6 +202,14 @@ export function useCableAssemblyState() {
 
   const [selectedCablePin, setSelectedCablePin] = useState(null)
   const [cableStorageError, setCableStorageError] = useState(null)
+  const [assemblyName, setAssemblyName] = useState(() => {
+    const saved = loadCableState()
+    return typeof saved.assemblyName === 'string' ? saved.assemblyName : ''
+  })
+  const [positions, setPositions] = useState(() => {
+    const saved = loadCableState()
+    return sanitizePositions(saved.positions)
+  })
 
   // Memoize derived list of resolved connector types for consumers.
   const cableConnectorTypes = useMemo(
@@ -255,8 +279,9 @@ export function useCableAssemblyState() {
     [setConnectorTypeId]
   )
 
-  const addConnector = useCallback(() => {
-    setCableConnectors((prev) => [...prev, { connectorTypeId: 'DB9', pinOverrides: {} }])
+  const addConnector = useCallback((connectorTypeId = 'DB9') => {
+    const resolvedId = CONNECTOR_TYPES[connectorTypeId] ? connectorTypeId : 'DB9'
+    setCableConnectors((prev) => [...prev, { connectorTypeId: resolvedId, pinOverrides: {} }])
   }, [])
 
   const removeConnector = useCallback((connectorIndex) => {
@@ -266,8 +291,29 @@ export function useCableAssemblyState() {
       return prev.filter((_, i) => i !== connectorIndex - 1)
     })
     setPinLinks((prev) => removeAndShiftLinks(prev, connectorIndex))
+    setPositions((prev) => removeAndShiftPositions(prev, connectorIndex))
     setSelectedCablePin(null)
   }, [])
+
+  const setConnectorPosition = useCallback((connectorIndex, pos) => {
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return
+    setPositions((prev) => ({ ...prev, [String(connectorIndex)]: { x: pos.x, y: pos.y } }))
+  }, [])
+
+  /** Re-lay-out every connector by wiring topology (connected clusters grouped,
+   *  unwired connectors shelved together). `connectorsList` is the resolved
+   *  [base, ...cable] connector type array the caller already has on hand. */
+  const autoArrange = useCallback(
+    (connectorsList) => {
+      const computed = computeAutoLayout(connectorsList, pinLinks)
+      const next = {}
+      Object.entries(computed).forEach(([idx, pos]) => {
+        next[idx] = pos
+      })
+      setPositions(next)
+    },
+    [pinLinks]
+  )
 
   const addLink = useCallback((connectorIndexFrom, pinFrom, connectorIndexTo, pinTo) => {
     setPinLinks((prev) => {
@@ -352,12 +398,14 @@ export function useCableAssemblyState() {
       const payload = {
         connectors: cableConnectors.map((c) => ({ connectorTypeId: c.connectorTypeId, pinOverrides: c.pinOverrides })),
         pinLinks,
+        assemblyName,
+        positions,
       }
       const err = saveCableState(payload)
       if (err) setCableStorageError(err.message || 'Failed to save cable assembly')
     }, PERSIST_DEBOUNCE_MS)
     return () => clearTimeout(handle)
-  }, [cableConnectors, pinLinks])
+  }, [cableConnectors, pinLinks, assemblyName, positions])
 
   /**
    * Replace cable state from a config or an import payload.
@@ -369,6 +417,8 @@ export function useCableAssemblyState() {
       setCableConnectors([{ connectorTypeId: 'DB9', pinOverrides: {} }])
       setPinLinks({})
       setSelectedCablePin(null)
+      setAssemblyName('')
+      setPositions({})
       return
     }
     const sanitized = sanitizeCableConnectors(next.connectors)
@@ -379,6 +429,8 @@ export function useCableAssemblyState() {
     const baseTypeId = baseTypeIdHint && CONNECTOR_TYPES[baseTypeIdHint] ? baseTypeIdHint : null
     setPinLinks(sanitizeLinks(migratePinLinks(next.pinLinks), baseTypeId, cableArr))
     setSelectedCablePin(null)
+    setAssemblyName(typeof next.assemblyName === 'string' ? next.assemblyName : '')
+    setPositions(sanitizePositions(next.positions))
   }, [])
 
   const saveAsConfig = useCallback(
@@ -386,10 +438,12 @@ export function useCableAssemblyState() {
       const extras = {
         cableConnectors: cableConnectors.map((c) => ({ connectorTypeId: c.connectorTypeId, pinOverrides: { ...c.pinOverrides } })),
         pinLinks: { ...pinLinks },
+        assemblyName,
+        positions,
       }
       return baseSaveAsConfig(name, extras)
     },
-    [baseSaveAsConfig, cableConnectors, pinLinks]
+    [baseSaveAsConfig, cableConnectors, pinLinks, assemblyName, positions]
   )
 
   const loadConfig = useCallback(
@@ -398,7 +452,7 @@ export function useCableAssemblyState() {
       if (!config) return null
       if (Array.isArray(config.cableConnectors)) {
         applyCableState(
-          { connectors: config.cableConnectors, pinLinks: config.pinLinks },
+          { connectors: config.cableConnectors, pinLinks: config.pinLinks, assemblyName: config.assemblyName, positions: config.positions },
           config.connectorTypeId
         )
       } else {
@@ -415,9 +469,11 @@ export function useCableAssemblyState() {
       cableAssembly: {
         connectors: cableConnectors.map((c) => ({ connectorTypeId: c.connectorTypeId, pinOverrides: c.pinOverrides })),
         pinLinks,
+        assemblyName,
+        positions,
       },
     })
-  }, [baseExportToFile, cableConnectors, pinLinks])
+  }, [baseExportToFile, cableConnectors, pinLinks, assemblyName, positions])
 
   const importFromFile = useCallback(
     (file) =>
@@ -459,6 +515,11 @@ export function useCableAssemblyState() {
     resetPinAt,
     storageError,
     clearStorageError: clearAllStorageErrors,
+    assemblyName,
+    setAssemblyName,
+    positions,
+    setConnectorPosition,
+    autoArrange,
   }
 }
 
@@ -500,6 +561,20 @@ function removeAndShiftLinks(prev, connectorIndex) {
   pairs.forEach(([a, b]) => {
     next[a] = b
     next[b] = a
+  })
+  return next
+}
+
+/** Drop the removed connector's stored position and shift higher indices down by 1,
+ *  mirroring removeAndShiftLinks so drag placements survive a removal elsewhere. */
+function removeAndShiftPositions(prev, connectorIndex) {
+  if (!prev || typeof prev !== 'object') return {}
+  const next = {}
+  Object.entries(prev).forEach(([key, pos]) => {
+    const idx = Number(key)
+    if (!Number.isFinite(idx) || idx === connectorIndex) return
+    const newIdx = idx > connectorIndex ? idx - 1 : idx
+    next[String(newIdx)] = pos
   })
   return next
 }

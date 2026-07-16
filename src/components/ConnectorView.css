@@ -23,6 +23,22 @@
   rx: 4;
 }
 
+.connector-shell-group {
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+
+.pin-socket {
+  opacity: 0.9;
+}
+
+.pin-label-link {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .pin-wire {
   transition: stroke 0.15s ease;
 }

@@ -205,6 +205,28 @@
   margin-top: 4px;
 }
 
+.pin-btn-link {
+  width: 100%;
+  background: var(--accent);
+  color: #fff;
+}
+
+.pin-btn-link:hover {
+  background: var(--accent-hover);
+}
+
+.pin-link-active {
+  padding: 10px 12px;
+  background: rgba(88, 166, 255, 0.12);
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+}
+
+.pin-link-active-text {
+  color: var(--accent);
+  font-weight: 500;
+}
+
 .pin-btn-unlink {
   background: transparent;
   border: 1px solid var(--border);

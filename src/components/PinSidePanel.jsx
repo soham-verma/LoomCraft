@@ -15,8 +15,10 @@ function PinSidePanelImpl({
   otherConnectors,
   connectorIndices,
   linkedTo,
-  onAddLink,
   onRemoveLink,
+  onStartLink,
+  isLinkingSource,
+  onCancelLink,
 }) {
   // Pull out primitive fields so the sync effect only re-runs on actual value
   // changes (not on every parent rerender that creates a new pinState object).
@@ -162,35 +164,21 @@ function PinSidePanelImpl({
                   Unlink
                 </button>
               </div>
+            ) : isLinkingSource ? (
+              <div className="pin-link-status pin-link-active">
+                <span className="pin-link-text pin-link-active-text">Click a pin on another connector to link…</span>
+                <button type="button" className="pin-btn pin-btn-unlink" onClick={() => onCancelLink?.()}>
+                  Cancel
+                </button>
+              </div>
             ) : (
-              <select
-                className="pin-side-panel-input pin-link-select"
-                value=""
-                onChange={(e) => {
-                  const v = e.target.value
-                  if (v) {
-                    const [targetIdx, targetPin] = v.split(':').map(Number)
-                    onAddLink?.(connectorIndex, pinNumber, targetIdx, targetPin)
-                  }
-                  e.target.value = ''
-                }}
-                aria-label="Link to pin on another connector"
+              <button
+                type="button"
+                className="pin-btn pin-btn-link"
+                onClick={() => onStartLink?.(connectorIndex, pinNumber)}
               >
-                <option value="">— Link to connector —</option>
-                {connectorIndices.map((targetIdx, idx) => {
-                  const other = otherConnectors[idx]
-                  if (!other) return null
-                  return (
-                    <optgroup key={targetIdx} label={`Connector ${targetIdx + 1}`}>
-                      {Array.from({ length: other.totalPins }, (_, i) => i + 1).map((n) => (
-                        <option key={n} value={`${targetIdx}:${n}`}>
-                          Pin {n} {other.defaultLabels?.[n] ? `(${other.defaultLabels[n]})` : ''}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                })}
-              </select>
+                Link this pin…
+              </button>
             )}
           </div>
         )}

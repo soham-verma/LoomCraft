@@ -1,115 +1,275 @@
 .cable-assembly-view {
   position: relative;
-  padding: 24px;
+  padding: 0;
   background: linear-gradient(145deg, var(--bg-dark) 0%, #151d28 100%);
   border-radius: 12px;
   border: 1px solid var(--border);
-  min-height: 280px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  overflow: hidden;
 }
 
-.cable-assembly-svg {
+.cable-viewport {
+  position: relative;
   width: 100%;
-  max-width: 100%;
-  height: auto;
-  min-height: 200px;
+  height: 620px;
+  overflow: hidden;
+  cursor: grab;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-@media (max-width: 720px) {
-  .cable-assembly-labels {
-    gap: 16px 12px;
-  }
-  .cable-assembly-view .pin-label-item {
-    font-size: 9px;
-    padding: 1px 4px;
-  }
+.cable-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.cable-wires-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
 }
 
 .cable-link-path {
   transition: stroke 0.15s ease;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.4));
 }
 
-.cable-pin-wire {
-  transition: stroke 0.15s ease;
+.connector-card {
+  position: absolute;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  user-select: none;
+  overflow: hidden;
 }
 
-.cable-body {
-  opacity: 0.6;
+.connector-card-dragging {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  border-color: var(--accent);
+  z-index: 5;
 }
 
-.cable-assembly-labels {
-  width: 100%;
-  max-width: 100%;
-  margin-top: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 20px 32px;
+.connector-card-unknown {
+  border-color: #dc3545;
 }
 
-.cable-connector-labels {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.cable-connector-name {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.cable-labels-a .pin-label-row,
-.cable-labels-b .pin-label-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-
-.cable-assembly-view .pin-label-item {
+.connector-card-header {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
+  height: 40px;
+  padding: 0 6px 0 10px;
+  background: var(--bg-pin);
+  border-bottom: 1px solid var(--border);
+  cursor: move;
 }
 
-.cable-assembly-view .pin-label-num {
-  color: var(--text-muted);
-  font-weight: 700;
-  min-width: 14px;
+.connector-card-header button {
+  cursor: pointer;
 }
 
-.cable-assembly-view .pin-label-text {
+.connector-card-type-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px 4px;
+  border-radius: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.connector-card-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.connector-card-icon .picker-icon-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.connector-card-type-btn:hover {
+  background: rgba(88, 166, 255, 0.12);
+  color: var(--accent);
+}
+
+.connector-card-index {
+  color: var(--text-muted);
+  font-weight: 700;
+  margin-right: 2px;
+}
+
+.connector-card-remove {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.connector-card-remove:hover {
+  border-color: #dc3545;
+  color: #dc3545;
+}
+
+.connector-card-error {
+  margin: 0;
+  padding: 10px;
+  font-size: 0.75rem;
+  color: #ffb4b4;
+}
+
+.connector-card-pins {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0;
+}
+
+.pin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.12s ease;
+  position: relative;
+}
+
+.pin-row:hover {
+  background: rgba(88, 166, 255, 0.08);
+}
+
+.pin-row:focus-visible {
+  background: rgba(88, 166, 255, 0.12);
+}
+
+.pin-row-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.pin-row-dot-left {
+  margin-left: -16px;
+}
+
+.pin-row-dot-right {
+  margin-right: -16px;
+  margin-left: auto;
+}
+
+.pin-row-index {
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.7rem;
+  min-width: 14px;
+}
+
+.pin-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.pin-row-linked-tag {
+  color: var(--text-muted);
   font-weight: 500;
 }
 
-.pin-group {
-  cursor: pointer;
-  outline: none;
+.pin-row-selected {
+  background: rgba(88, 166, 255, 0.16);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.pin-zoom {
-  transform-origin: 0 0;
-  transition: transform 0.15s ease;
+.pin-row-source {
+  background: rgba(88, 166, 255, 0.22);
+  box-shadow: inset 3px 0 0 var(--accent);
+  animation: pulseSource 1.1s ease-in-out infinite;
 }
 
-.pin-group:hover .pin-zoom {
-  transform: scale(1.15);
+@keyframes pulseSource {
+  0%, 100% { background: rgba(88, 166, 255, 0.16); }
+  50% { background: rgba(88, 166, 255, 0.34); }
 }
 
-.pin-group:focus-visible .pin-circle {
-  stroke: var(--accent, #58a6ff);
-  stroke-width: 3;
-  filter: drop-shadow(0 0 4px var(--accent, #58a6ff));
+.pin-row-target {
+  box-shadow: inset 0 0 0 1px rgba(25, 135, 84, 0.6);
+  background: rgba(25, 135, 84, 0.08);
+}
+
+.pin-row-target:hover {
+  background: rgba(25, 135, 84, 0.22);
+  box-shadow: inset 0 0 0 1px var(--success);
+}
+
+.pin-row-blocked {
+  opacity: 0.3;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.cable-zoom-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.cable-zoom-controls button {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cable-zoom-controls button:hover {
+  background: var(--bg-pin);
+  color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .cable-viewport {
+    height: 460px;
+  }
 }
