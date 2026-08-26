@@ -2,14 +2,35 @@ import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react'
 import { ConnectorIcon } from './ConnectorPicker'
 import { LAYOUT, cardHeightFor, computeDefaultLayout } from '../connectors/autoLayout'
 import { displayConnectorName, shortConnectorRef } from '../utils/connectorLabels'
+import { AssemblyContextMenu } from './AssemblyContextMenu'
 import './CableAssemblyView.css'
 
 const MIN_ZOOM = 0.4
 const MAX_ZOOM = 2.2
 const DRAG_LINK_THRESHOLD_PX = 4
+const MARQUEE_THRESHOLD_PX = 4
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')
+const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v))
+}
+
+function isTextInput(el) {
+  if (!el) return false
+  const tag = el.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (el.isContentEditable) return true
+  return !!el.closest?.('input, textarea, select, [contenteditable="true"]')
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+}
+
+function nextGroupName(groups) {
+  const n = (groups || []).filter((g) => /^New group/.test(g.name)).length
+  return n ? `New group ${n + 1}` : 'New group'
 }
 
 function rubberBandPath(start, end) {
@@ -36,9 +57,22 @@ function CableAssemblyViewImpl({
   onLinkPins,
   linkingFrom,
   selectedConnectorIndex,
+  selectedIndices,
   onSelectConnector,
   onRequestChangeType,
   onRequestRemove,
+  onRequestRemoveMany,
+  onRequestAddConnector,
+  onRequestRename,
+  onRequestDuplicate,
+  onRequestCopy,
+  onRequestPaste,
+  onRequestAssignGroup,
+  onRequestAddGroup,
+  onRequestAutoArrange,
+  onRequestClearLinks,
+  clipboardHasItems,
+  onSelectionChange,
   positions,
   onMoveConnector,
   getInstanceNameAt,
@@ -51,6 +85,7 @@ function CableAssemblyViewImpl({
   const draggingRef = useRef(false)
   const lastPosRef = useRef({ x: 0, y: 0 })
   const cardDragRef = useRef({ index: null, startClientX: 0, startClientY: 0, startPos: { x: 0, y: 0 } })
+  const cardMovedRef = useRef(false)
   const viewportRef = useRef(null)
   const panRef = useRef(pan)
   const zoomRef = useRef(zoom)
@@ -59,6 +94,21 @@ function CableAssemblyViewImpl({
   const dragGestureRef = useRef(null)
   const skipPinClickRef = useRef(false)
   const [dragLink, setDragLink] = useState(null) // { fromIndex, fromPin, start, cursor, hoverTarget }
+  const [selectedSet, setSelectedSet] = useState(() => new Set())
+  const [marquee, setMarquee] = useState(null) // viewport px { x, y, w, h }
+  const [spacePan, setSpacePan] = useState(false)
+  const [contextMenu, setContextMenu] = useState(null) // { x, y, target: 'connector' | 'canvas' }
+  const [zRank, setZRank] = useState({})
+  const [renameMenu, setRenameMenu] = useState(false)
+  const spaceHeldRef = useRef(false)
+  const marqueeRef = useRef(null)
+  const selectedSetRef = useRef(selectedSet)
+  const zMaxRef = useRef(1)
+  const layoutRef = useRef(null)
+  const applySelectionRef = useRef(null)
+  const onSelectionChangeRef = useRef(onSelectionChange)
+  const skipIndicesSyncRef = useRef(false)
+  onSelectionChangeRef.current = onSelectionChange
 
   // Raw (unnormalized) positions: explicit overrides win, otherwise fall back
   // to the deterministic chain layout. A card mid-drag uses its live position.
@@ -131,6 +181,34 @@ function CableAssemblyViewImpl({
   zoomRef.current = zoom
   pinWorldPosRef.current = pinWorldPos
   onLinkPinsRef.current = onLinkPins
+  selectedSetRef.current = selectedSet
+  layoutRef.current = layout
+
+  const applySelection = useCallback((nextSet, primary) => {
+    const next = nextSet instanceof Set ? nextSet : new Set(nextSet)
+    skipIndicesSyncRef.current = true
+    setSelectedSet(next)
+    const focus = primary != null && next.has(primary)
+      ? primary
+      : (next.size ? [...next][next.size - 1] : null)
+    onSelectConnector?.(focus)
+    onSelectionChangeRef.current?.([...next])
+  }, [onSelectConnector])
+
+  applySelectionRef.current = applySelection
+
+  useEffect(() => {
+    if (!Array.isArray(selectedIndices)) return
+    if (skipIndicesSyncRef.current) {
+      skipIndicesSyncRef.current = false
+      return
+    }
+    const next = new Set(selectedIndices)
+    setSelectedSet((prev) => {
+      if (prev.size === next.size && [...next].every((i) => prev.has(i))) return prev
+      return next
+    })
+  }, [selectedIndices])
 
   const clientToViewport = useCallback((clientX, clientY) => {
     const el = viewportRef.current
@@ -242,31 +320,127 @@ function CableAssemblyViewImpl({
     return paths
   }, [layout, pinLinks, connectors, pinWorldPos, getPinStateAt])
 
-  // --- Canvas pan & zoom ---
-  const handleWheel = useCallback((e) => {
-    e.preventDefault()
-    const delta = -e.deltaY * 0.0012
-    setZoom((z) => clamp(z + delta, MIN_ZOOM, MAX_ZOOM))
+  // --- Canvas pan, marquee, zoom ---
+  const closeMenu = useCallback(() => {
+    setContextMenu(null)
+    setRenameMenu(false)
   }, [])
 
-  const handleMouseDown = useCallback((e) => {
-    if (dragGestureRef.current || e.target.closest('.connector-card') || e.target.closest('.pin-link-handle') || e.button !== 0) return
-    draggingRef.current = true
-    lastPosRef.current = { x: e.clientX, y: e.clientY }
-    if (viewportRef.current) viewportRef.current.style.cursor = 'grabbing'
+  const handleWheel = useCallback((e) => {
+    e.preventDefault()
+    closeMenu()
+    const delta = -e.deltaY * 0.0012
+    setZoom((z) => clamp(z + delta, MIN_ZOOM, MAX_ZOOM))
+  }, [closeMenu])
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (e.code !== 'Space' || e.repeat) return
+      if (isTextInput(e.target)) return
+      spaceHeldRef.current = true
+      setSpacePan(true)
+      if (viewportRef.current?.contains(e.target)) e.preventDefault()
+    }
+    const onUp = (e) => {
+      if (e.code !== 'Space') return
+      spaceHeldRef.current = false
+      setSpacePan(false)
+    }
+    window.addEventListener('keydown', onDown)
+    window.addEventListener('keyup', onUp)
+    return () => {
+      window.removeEventListener('keydown', onDown)
+      window.removeEventListener('keyup', onUp)
+    }
   }, [])
+
+  const finishMarquee = useCallback((additive) => {
+    const m = marqueeRef.current
+    marqueeRef.current = null
+    setMarquee(null)
+    if (!m) return
+    const w = Math.abs(m.x - m.startX)
+    const h = Math.abs(m.y - m.startY)
+    if (w < MARQUEE_THRESHOLD_PX && h < MARQUEE_THRESHOLD_PX) {
+      if (!additive) applySelectionRef.current?.(new Set(), null)
+      return
+    }
+    const lay = layoutRef.current
+    if (!lay) return
+    const left = Math.min(m.startX, m.x)
+    const top = Math.min(m.startY, m.y)
+    const box = { x: left, y: top, w, h }
+    const z = zoomRef.current
+    const p = panRef.current
+    const hit = new Set(additive ? selectedSetRef.current : [])
+    connectors.forEach((_, i) => {
+      const card = {
+        x: lay.xs[i] * z + p.x,
+        y: lay.ys[i] * z + p.y,
+        w: LAYOUT.CARD_WIDTH * z,
+        h: lay.heights[i] * z,
+      }
+      if (rectsOverlap(box, card)) hit.add(i)
+    })
+    applySelectionRef.current?.(hit, [...hit][hit.size - 1] ?? null)
+  }, [connectors])
+
+  const handleMouseDown = useCallback((e) => {
+    if (dragGestureRef.current) return
+    if (e.target.closest('.connector-card') || e.target.closest('.pin-link-handle')) return
+    if (e.target.closest('.cable-zoom-controls') || e.target.closest('.assembly-context-menu')) return
+
+    const middle = e.button === 1
+    const space = spaceHeldRef.current
+    if (middle || (e.button === 0 && space)) {
+      e.preventDefault()
+      draggingRef.current = true
+      lastPosRef.current = { x: e.clientX, y: e.clientY }
+      if (viewportRef.current) viewportRef.current.style.cursor = 'grabbing'
+      return
+    }
+    if (e.button !== 0) return
+    const vp = clientToViewport(e.clientX, e.clientY)
+    marqueeRef.current = {
+      startX: vp.x,
+      startY: vp.y,
+      x: vp.x,
+      y: vp.y,
+      additive: e.shiftKey || e.metaKey || e.ctrlKey,
+    }
+    setMarquee({ x: vp.x, y: vp.y, w: 0, h: 0 })
+  }, [clientToViewport])
 
   useEffect(() => {
     const handleMove = (e) => {
-      if (!draggingRef.current) return
-      const dx = e.clientX - lastPosRef.current.x
-      const dy = e.clientY - lastPosRef.current.y
-      lastPosRef.current = { x: e.clientX, y: e.clientY }
-      setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
+      if (draggingRef.current) {
+        const dx = e.clientX - lastPosRef.current.x
+        const dy = e.clientY - lastPosRef.current.y
+        lastPosRef.current = { x: e.clientX, y: e.clientY }
+        setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
+        return
+      }
+      const m = marqueeRef.current
+      if (!m) return
+      const vp = clientToViewport(e.clientX, e.clientY)
+      m.x = vp.x
+      m.y = vp.y
+      setMarquee({
+        x: Math.min(m.startX, vp.x),
+        y: Math.min(m.startY, vp.y),
+        w: Math.abs(vp.x - m.startX),
+        h: Math.abs(vp.y - m.startY),
+      })
     }
     const handleUp = () => {
-      draggingRef.current = false
-      if (viewportRef.current) viewportRef.current.style.cursor = 'grab'
+      if (draggingRef.current) {
+        draggingRef.current = false
+        if (viewportRef.current) viewportRef.current.style.cursor = ''
+      }
+      if (marqueeRef.current) {
+        const additive = marqueeRef.current.additive
+        finishMarquee(additive)
+      }
     }
     window.addEventListener('mousemove', handleMove)
     window.addEventListener('mouseup', handleUp)
@@ -274,12 +448,17 @@ function CableAssemblyViewImpl({
       window.removeEventListener('mousemove', handleMove)
       window.removeEventListener('mouseup', handleUp)
     }
-  }, [])
+  }, [clientToViewport, finishMarquee])
 
   // --- Card drag-to-move ---
   const handleCardHeaderMouseDown = useCallback(
     (e, index) => {
-      if (e.target.closest('button') || e.button !== 0) return
+      if (e.button !== 0) return
+      if (e.shiftKey || e.metaKey || e.ctrlKey) return
+      if (!selectedSetRef.current.has(index)) {
+        applySelectionRef.current?.(new Set([index]), index)
+      }
+      if (e.target.closest('button')) return
       e.stopPropagation()
       const start = rawPositions[index]
       cardDragRef.current = { index, startClientX: e.clientX, startClientY: e.clientY, startPos: { x: start.x, y: start.y } }
@@ -294,6 +473,9 @@ function CableAssemblyViewImpl({
       if (drag.index == null) return
       const dx = (e.clientX - drag.startClientX) / zoom
       const dy = (e.clientY - drag.startClientY) / zoom
+      if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 4) {
+        cardMovedRef.current = true
+      }
       setDragOverride({ index: drag.index, x: drag.startPos.x + dx, y: drag.startPos.y + dy })
     }
     const handleUp = () => {
@@ -304,6 +486,7 @@ function CableAssemblyViewImpl({
         return null
       })
       cardDragRef.current = { index: null }
+      window.setTimeout(() => { cardMovedRef.current = false }, 0)
     }
     window.addEventListener('mousemove', handleMove)
     window.addEventListener('mouseup', handleUp)
@@ -331,15 +514,339 @@ function CableAssemblyViewImpl({
     [onPinClick]
   )
 
+  const selectedList = useMemo(() => [...selectedSet].sort((a, b) => a - b), [selectedSet])
+  const hasSelection = selectedSet.size > 0
+  const someGrouped = selectedList.some((i) => getGroupIdAt?.(i))
+  const canDelete = selectedList.some((i) => i > 0)
+  const canRename = selectedSet.size === 1
+  const selectedHasLinks = selectedList.some((i) => (
+    Object.keys(pinLinks || {}).some((k) => parseInt(k.split(':')[0], 10) === i)
+  ))
+
+  const selectAll = useCallback(() => {
+    const all = new Set(connectors.map((_, i) => i))
+    applySelection(all, 0)
+  }, [connectors, applySelection])
+
+  const selectNone = useCallback(() => {
+    applySelection(new Set(), null)
+  }, [applySelection])
+
+  const toggleOrSelect = useCallback((index, additive) => {
+    if (additive) {
+      const next = new Set(selectedSetRef.current)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      applySelection(next, index)
+      return
+    }
+    applySelection(new Set([index]), index)
+  }, [applySelection])
+
+  const handleCardPointerDownCapture = useCallback((e, index) => {
+    if (e.button !== 0) return
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey
+    if (!additive) return
+    if (e.target.closest('.connector-card-remove')) return
+    e.preventDefault()
+    e.stopPropagation()
+    toggleOrSelect(index, true)
+  }, [toggleOrSelect])
+
+  const handleCardClick = useCallback((e, index) => {
+    if (cardMovedRef.current) return
+    if (e.target.closest('.pin-row') || e.target.closest('button')) return
+    toggleOrSelect(index, e.shiftKey || e.metaKey || e.ctrlKey)
+  }, [toggleOrSelect])
+
+  const handleContextMenu = useCallback((e) => {
+    e.preventDefault()
+    if (e.target.closest('.cable-zoom-controls')) return
+    const card = e.target.closest('.connector-card')
+    if (card) {
+      const index = Number(card.dataset.connectorIndex)
+      if (Number.isFinite(index) && !selectedSetRef.current.has(index)) {
+        applySelection(new Set([index]), index)
+      }
+      setRenameMenu(false)
+      setContextMenu({ x: e.clientX, y: e.clientY, target: 'connector' })
+      return
+    }
+    setRenameMenu(false)
+    setContextMenu({ x: e.clientX, y: e.clientY, target: 'canvas' })
+  }, [applySelection])
+
+  const runDuplicate = useCallback(() => {
+    const indices = [...selectedSetRef.current]
+    if (!indices.length) return
+    const next = onRequestDuplicate?.(indices)
+    if (next?.length) applySelection(new Set(next), next[0])
+  }, [onRequestDuplicate, applySelection])
+
+  const runDelete = useCallback(() => {
+    const indices = [...selectedSetRef.current].filter((i) => i > 0)
+    if (!indices.length) return
+    if (onRequestRemoveMany) onRequestRemoveMany(indices)
+    else indices.sort((a, b) => b - a).forEach((i) => onRequestRemove?.(i))
+    applySelection(new Set(), null)
+  }, [onRequestRemoveMany, onRequestRemove, applySelection])
+
+  const runCopy = useCallback(() => {
+    const indices = [...selectedSetRef.current]
+    if (!indices.length) return
+    onRequestCopy?.(indices)
+  }, [onRequestCopy])
+
+  const runPaste = useCallback(() => {
+    const next = onRequestPaste?.()
+    if (next?.length) applySelection(new Set(next), next[0])
+  }, [onRequestPaste, applySelection])
+
+  const assignToGroup = useCallback((groupId) => {
+    const indices = [...selectedSetRef.current]
+    if (!indices.length) return
+    onRequestAssignGroup?.(indices, groupId)
+    onRequestAutoArrange?.()
+  }, [onRequestAssignGroup, onRequestAutoArrange])
+
+  const createGroupWithName = useCallback((name) => {
+    const indices = [...selectedSetRef.current]
+    if (!indices.length) return
+    const group = onRequestAddGroup?.(name || nextGroupName(groups))
+    if (group?.id) onRequestAssignGroup?.(indices, group.id)
+    onRequestAutoArrange?.()
+  }, [onRequestAddGroup, onRequestAssignGroup, onRequestAutoArrange, groups])
+
+  const bringToFront = useCallback(() => {
+    setZRank((prev) => {
+      const next = { ...prev }
+      ;[...selectedSetRef.current].forEach((i) => {
+        zMaxRef.current += 1
+        next[i] = zMaxRef.current
+      })
+      return next
+    })
+  }, [])
+
+  const sendToBack = useCallback(() => {
+    setZRank((prev) => {
+      const next = { ...prev }
+      const min = Math.min(0, ...Object.values(prev), 0)
+      ;[...selectedSetRef.current].forEach((i, n) => {
+        next[i] = min - 1 - n
+      })
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        if (contextMenu) {
+          e.preventDefault()
+          closeMenu()
+          return
+        }
+        if (isTextInput(e.target)) return
+        if (selectedSetRef.current.size) {
+          e.preventDefault()
+          applySelectionRef.current?.(new Set(), null)
+        }
+        return
+      }
+      if (isTextInput(e.target)) return
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        selectAll()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        runDuplicate()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'c') {
+        if (!selectedSetRef.current.size) return
+        e.preventDefault()
+        runCopy()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        runPaste()
+        return
+      }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        if (!selectedSetRef.current.size) return
+        e.preventDefault()
+        runDelete()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [contextMenu, closeMenu, selectAll, runDuplicate, runCopy, runPaste, runDelete])
+
+  const groupChildren = useMemo(() => {
+    const children = [
+      {
+        id: 'new-group-form',
+        type: 'form',
+        label: 'New group name',
+        placeholder: 'Group name',
+        defaultValue: nextGroupName(groups),
+        requireValue: true,
+        submitLabel: 'Create group',
+        onSubmit: createGroupWithName,
+      },
+    ]
+    if (groups?.length) {
+      children.push({ type: 'separator' })
+      groups.forEach((g) => {
+        children.push({
+          id: `move-${g.id}`,
+          label: g.name,
+          onClick: () => assignToGroup(g.id),
+        })
+      })
+    }
+    return children
+  }, [groups, createGroupWithName, assignToGroup])
+
+  const contextMenuItems = useMemo(() => {
+    if (!contextMenu) return []
+    if (contextMenu.target === 'canvas') {
+      const items = [
+        { id: 'add', label: 'Add connector', onClick: () => onRequestAddConnector?.() },
+      ]
+      if (clipboardHasItems) {
+        items.push({ id: 'paste', label: 'Paste', shortcut: `${MOD}V`, onClick: runPaste })
+      }
+      items.push(
+        { type: 'separator' },
+        { id: 'select-all', label: 'Select all', shortcut: `${MOD}A`, onClick: selectAll },
+        { id: 'auto-arrange', label: 'Auto-arrange', onClick: () => onRequestAutoArrange?.() },
+      )
+      return items
+    }
+
+    const items = []
+    if (selectedSet.size >= 2) {
+      items.push({
+        id: 'group-selected',
+        label: 'Group selected',
+        onClick: () => createGroupWithName(nextGroupName(groups)),
+      })
+    }
+    items.push({
+      id: 'group',
+      label: selectedSet.size >= 2 ? 'Move to group…' : 'Group…',
+      disabled: !hasSelection,
+      children: groupChildren,
+    })
+    items.push({
+      id: 'ungroup',
+      label: 'Ungroup',
+      disabled: !someGrouped,
+      onClick: () => assignToGroup(null),
+    })
+    items.push({ type: 'separator' })
+    items.push(
+      { id: 'select-all', label: 'Select all', shortcut: `${MOD}A`, onClick: selectAll },
+      { id: 'select-none', label: 'Select none', shortcut: 'Esc', disabled: !hasSelection, onClick: selectNone },
+    )
+    items.push({ type: 'separator' })
+    items.push(
+      { id: 'duplicate', label: 'Duplicate', shortcut: `${MOD}D`, disabled: !hasSelection, onClick: runDuplicate },
+      { id: 'copy', label: 'Copy', shortcut: `${MOD}C`, disabled: !hasSelection, onClick: runCopy },
+    )
+    if (clipboardHasItems) {
+      items.push({ id: 'paste', label: 'Paste', shortcut: `${MOD}V`, onClick: runPaste })
+    }
+    items.push({ type: 'separator' })
+    if (canRename && renameMenu) {
+      const only = selectedList[0]
+      items.push({
+        id: 'rename-form',
+        type: 'form',
+        label: 'Rename',
+        placeholder: 'Connector name',
+        defaultValue: getInstanceNameAt?.(only) ?? '',
+        submitLabel: 'Rename',
+        onSubmit: (name) => onRequestRename?.(only, name),
+      })
+    } else {
+      items.push({
+        id: 'rename',
+        label: 'Rename',
+        disabled: !canRename,
+        keepOpen: true,
+        onClick: () => setRenameMenu(true),
+      })
+    }
+    items.push(
+      { id: 'front', label: 'Bring to front', disabled: !hasSelection, onClick: bringToFront },
+      { id: 'back', label: 'Send to back', disabled: !hasSelection, onClick: sendToBack },
+    )
+    items.push({ type: 'separator' })
+    items.push({ id: 'auto-arrange', label: 'Auto-arrange', onClick: () => onRequestAutoArrange?.() })
+    items.push({
+      id: 'clear-links',
+      label: 'Clear links on selected',
+      disabled: !selectedHasLinks,
+      onClick: () => onRequestClearLinks?.([...selectedSet]),
+    })
+    items.push({ type: 'separator' })
+    items.push({
+      id: 'delete',
+      label: 'Delete',
+      shortcut: '⌫',
+      danger: true,
+      disabled: !canDelete,
+      onClick: runDelete,
+    })
+    return items
+  }, [
+    contextMenu,
+    clipboardHasItems,
+    runPaste,
+    selectAll,
+    onRequestAddConnector,
+    onRequestAutoArrange,
+    selectedSet,
+    groups,
+    createGroupWithName,
+    hasSelection,
+    groupChildren,
+    someGrouped,
+    assignToGroup,
+    selectNone,
+    runDuplicate,
+    runCopy,
+    canRename,
+    renameMenu,
+    selectedList,
+    getInstanceNameAt,
+    onRequestRename,
+    bringToFront,
+    sendToBack,
+    selectedHasLinks,
+    onRequestClearLinks,
+    canDelete,
+    runDelete,
+  ])
+
   if (!layout) return null
 
   return (
-    <div className="cable-assembly-view">
+    <div className="cable-assembly-view" onContextMenu={(e) => e.preventDefault()}>
       <div
-        className={`cable-viewport${dragLink ? ' cable-viewport-pin-linking' : ''}`}
+        className={`cable-viewport${dragLink ? ' cable-viewport-pin-linking' : ''}${spacePan ? ' cable-viewport-space-pan' : ''}${marquee ? ' cable-viewport-marquee' : ''}`}
         ref={viewportRef}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
+        onContextMenu={handleContextMenu}
+        onAuxClick={(e) => { if (e.button === 1) e.preventDefault() }}
       >
         {dragLink && (
           <svg className="cable-drag-overlay" aria-hidden="true">
@@ -347,6 +854,12 @@ function CableAssemblyViewImpl({
             <circle className="cable-drag-link-node" cx={dragLink.start.x} cy={dragLink.start.y} r="5" />
             <circle className="cable-drag-link-cursor" cx={dragLink.cursor.x} cy={dragLink.cursor.y} r="4.5" />
           </svg>
+        )}
+        {marquee && marquee.w + marquee.h > 0 && (
+          <div
+            className="cable-marquee"
+            style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+          />
         )}
         <div
           className="cable-world"
@@ -391,14 +904,18 @@ function CableAssemblyViewImpl({
             const top = layout.ys[i]
             const isDragging = dragOverride?.index === i
             const isDragSourceCard = dragLink?.fromIndex === i
-            const isCardSelected = selectedConnectorIndex === i
+            const isCardSelected = selectedSet.has(i)
+            const isMulti = isCardSelected && selectedSet.size > 1
+            const cardZ = (zRank[i] ?? i + 1) + (isCardSelected ? 20 : 0)
             if (!connector) {
               return (
                 <div
                   key={i}
-                  className={`connector-card connector-card-unknown${isCardSelected ? ' connector-card-selected' : ''}`}
-                  style={{ left, top, width: LAYOUT.CARD_WIDTH, height: LAYOUT.HEADER_H + LAYOUT.PAD_Y * 2 }}
-                  onClick={() => onSelectConnector?.(i)}
+                  data-connector-index={i}
+                  className={`connector-card connector-card-unknown${isCardSelected ? ' connector-card-selected' : ''}${isMulti ? ' connector-card-multi' : ''}`}
+                  style={{ left, top, width: LAYOUT.CARD_WIDTH, height: LAYOUT.HEADER_H + LAYOUT.PAD_Y * 2, zIndex: cardZ }}
+                  onClick={(e) => handleCardClick(e, i)}
+                  onPointerDownCapture={(e) => handleCardPointerDownCapture(e, i)}
                 >
                   <div className="connector-card-header" onMouseDown={(e) => handleCardHeaderMouseDown(e, i)}>
                     <span className="connector-card-type-btn">Connector {i + 1}</span>
@@ -426,18 +943,24 @@ function CableAssemblyViewImpl({
             return (
               <div
                 key={i}
-                className={`connector-card ${isDragging ? 'connector-card-dragging' : ''} ${isDragSourceCard ? 'connector-card-link-source' : ''} ${isCardSelected ? 'connector-card-selected' : ''}`}
-                style={{ left, top, width: LAYOUT.CARD_WIDTH, height }}
-                onClick={(e) => {
-                  if (e.target.closest('.pin-row') || e.target.closest('button')) return
-                  onSelectConnector?.(i)
-                }}
+                data-connector-index={i}
+                className={`connector-card ${isDragging ? 'connector-card-dragging' : ''} ${isDragSourceCard ? 'connector-card-link-source' : ''} ${isCardSelected ? 'connector-card-selected' : ''} ${isMulti ? 'connector-card-multi' : ''}`}
+                style={{ left, top, width: LAYOUT.CARD_WIDTH, height, zIndex: cardZ }}
+                onClick={(e) => handleCardClick(e, i)}
+                onPointerDownCapture={(e) => handleCardPointerDownCapture(e, i)}
               >
                 <div className="connector-card-header" onMouseDown={(e) => handleCardHeaderMouseDown(e, i)}>
                   <button
                     type="button"
                     className="connector-card-type-btn"
-                    onClick={() => onRequestChangeType(i)}
+                    onClick={(e) => {
+                      if (e.shiftKey || e.metaKey || e.ctrlKey) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        return
+                      }
+                      onRequestChangeType(i)
+                    }}
                     title={instanceName.trim() ? `${displayName} (${connector.name}) — change type` : 'Change connector type'}
                   >
                     <span className="connector-card-icon">
@@ -539,6 +1062,15 @@ function CableAssemblyViewImpl({
         <button type="button" onClick={resetView} aria-label="Reset view">{Math.round(zoom * 100)}%</button>
         <button type="button" onClick={zoomIn} aria-label="Zoom in">+</button>
       </div>
+
+      {contextMenu && (
+        <AssemblyContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenuItems}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   )
 }

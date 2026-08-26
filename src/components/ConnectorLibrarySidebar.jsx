@@ -61,7 +61,7 @@ function ConnectorRow({
   return (
     <li
       className={`connector-library-item${selected ? ' connector-library-item-selected' : ''}`}
-      onClick={() => onSelect?.(index)}
+      onClick={(e) => onSelect?.(index, e)}
     >
       <span className="connector-library-item-index">C{index + 1}</span>
       <div className="connector-library-item-main">
@@ -117,6 +117,7 @@ export function ConnectorLibrarySidebar({
   getInstanceNameAt,
   getGroupIdAt,
   selectedIndex,
+  selectedIndices,
   onSelectConnector,
   onRenameConnector,
   onChangeType,
@@ -164,7 +165,7 @@ export function ConnectorLibrarySidebar({
                 instanceName={getInstanceNameAt(i)}
                 groupId={getGroupIdAt(i)}
                 groups={groups}
-                selected={selectedIndex === i}
+                selected={selectedIndices?.length ? selectedIndices.includes(i) : selectedIndex === i}
                 onSelect={onSelectConnector}
                 onRename={(name) => onRenameConnector(i, name)}
                 onChangeType={onChangeType}
@@ -235,7 +236,7 @@ export function ConnectorLibrarySidebar({
                         instanceName={getInstanceNameAt(i)}
                         groupId={getGroupIdAt(i)}
                         groups={groups}
-                        selected={selectedIndex === i}
+                        selected={selectedIndices?.length ? selectedIndices.includes(i) : selectedIndex === i}
                         onSelect={onSelectConnector}
                         onRename={(name) => onRenameConnector(i, name)}
                         onChangeType={onChangeType}

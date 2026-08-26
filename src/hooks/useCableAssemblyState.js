@@ -292,6 +292,7 @@ export function useCableAssemblyState() {
     const saved = loadCableState()
     return sanitizePositions(saved.positions)
   })
+  const [assemblyClipboard, setAssemblyClipboard] = useState([])
 
   // Memoize derived list of resolved connector types for consumers.
   const cableConnectorTypes = useMemo(
@@ -400,9 +401,10 @@ export function useCableAssemblyState() {
     const resolvedId = getConnectorType(connectorTypeId) ? connectorTypeId : 'DB9'
     const groupId = extras?.groupId && assemblyGroups.some((g) => g.id === extras.groupId) ? extras.groupId : null
     const instanceName = sanitizeInstanceName(extras?.instanceName)
+    const pinOverrides = extras?.pinOverrides && typeof extras.pinOverrides === 'object' ? { ...extras.pinOverrides } : {}
     setCableConnectors((prev) => [...prev, {
       connectorTypeId: resolvedId,
-      pinOverrides: {},
+      pinOverrides,
       instanceName,
       groupId,
       gender: sanitizeSubtype(extras?.gender ?? extras?.subtype),
@@ -454,6 +456,18 @@ export function useCableAssemblyState() {
     })
   }, [assemblyGroups])
 
+  /** Assign many connectors to a group id (or null to ungroup). Skips existence
+   *  checks so callers can pass a group created in the same tick. */
+  const assignConnectorsToGroup = useCallback((indices, groupId) => {
+    const resolved = groupId || null
+    const set = new Set((indices || []).filter((i) => Number.isFinite(i)))
+    if (!set.size) return
+    if (set.has(0)) setBaseGroupId(resolved)
+    setCableConnectors((prev) => prev.map((c, i) => (
+      set.has(i + 1) ? { ...c, groupId: resolved } : c
+    )))
+  }, [])
+
   const addAssemblyGroup = useCallback((name) => {
     const trimmed = typeof name === 'string' && name.trim() ? name.trim() : 'New group'
     const id = `grp-${crypto.randomUUID?.() ?? Date.now().toString(36)}`
@@ -484,6 +498,36 @@ export function useCableAssemblyState() {
     setSelectedCablePin(null)
   }, [])
 
+  const removeConnectors = useCallback((indices) => {
+    const extraCount = cableConnectors.length
+    const drop = new Set(
+      [...new Set(indices || [])].filter((i) => i > 0 && i <= extraCount)
+    )
+    if (extraCount - drop.size < 1) drop.delete(1)
+    if (!drop.size) return
+    const removed = [...drop].sort((a, b) => b - a)
+    setCableConnectors((prev) => {
+      const extraDrop = new Set(removed.map((i) => i - 1))
+      const next = prev.filter((_, i) => !extraDrop.has(i))
+      return next.length >= 1 ? next : prev
+    })
+    setPinLinks((prev) => {
+      let next = prev
+      removed.forEach((idx) => {
+        next = removeAndShiftLinks(next, idx)
+      })
+      return next
+    })
+    setPositions((prev) => {
+      let next = prev
+      removed.forEach((idx) => {
+        next = removeAndShiftPositions(next, idx)
+      })
+      return next
+    })
+    setSelectedCablePin(null)
+  }, [cableConnectors.length])
+
   const setConnectorPosition = useCallback((connectorIndex, pos) => {
     if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return
     setPositions((prev) => ({ ...prev, [String(connectorIndex)]: { x: pos.x, y: pos.y } }))
@@ -506,6 +550,113 @@ export function useCableAssemblyState() {
     },
     [pinLinks, assemblyGroups, baseGroupId, cableConnectors]
   )
+
+  const snapshotConnectorAt = useCallback((index) => {
+    if (index === 0) {
+      const conn = baseConnector
+      const overrides = {}
+      if (conn) {
+        for (let p = 1; p <= conn.totalPins; p++) {
+          overrides[p] = { ...baseGetPinState(p) }
+        }
+      }
+      return {
+        connectorTypeId: baseConnectorTypeId,
+        pinOverrides: overrides,
+        instanceName: baseInstanceName,
+        groupId: baseGroupId,
+        gender: baseGender,
+        x: positions?.[String(index)]?.x,
+        y: positions?.[String(index)]?.y,
+      }
+    }
+    const c = cableConnectors[index - 1]
+    if (!c) return null
+    return {
+      connectorTypeId: c.connectorTypeId,
+      pinOverrides: { ...c.pinOverrides },
+      instanceName: c.instanceName ?? '',
+      groupId: c.groupId ?? null,
+      gender: c.gender ?? '',
+      x: positions?.[String(index)]?.x,
+      y: positions?.[String(index)]?.y,
+    }
+  }, [
+    baseConnector,
+    baseConnectorTypeId,
+    baseGetPinState,
+    baseInstanceName,
+    baseGroupId,
+    baseGender,
+    cableConnectors,
+    positions,
+  ])
+
+  const insertConnectorSnapshots = useCallback((snapshots, { nameSuffix = '' } = {}) => {
+    const items = (snapshots || []).filter(Boolean)
+    if (!items.length) return []
+    const startIndex = cableConnectors.length + 1
+    const newIndices = items.map((_, i) => startIndex + i)
+    setCableConnectors((prev) => [
+      ...prev,
+      ...items.map((s) => {
+        const groupId = s.groupId && assemblyGroups.some((g) => g.id === s.groupId) ? s.groupId : null
+        const baseName = sanitizeInstanceName(s.instanceName)
+        return {
+          connectorTypeId: getConnectorType(s.connectorTypeId) ? s.connectorTypeId : 'DB9',
+          pinOverrides: s.pinOverrides && typeof s.pinOverrides === 'object' ? { ...s.pinOverrides } : {},
+          instanceName: nameSuffix && baseName ? `${baseName}${nameSuffix}` : baseName,
+          groupId,
+          gender: sanitizeSubtype(s.gender),
+        }
+      }),
+    ])
+    setPositions((prev) => {
+      const next = { ...prev }
+      items.forEach((s, i) => {
+        const hasPos = Number.isFinite(s.x) && Number.isFinite(s.y)
+        next[String(startIndex + i)] = hasPos
+          ? { x: s.x + 32, y: s.y + 32 }
+          : { x: 48 + i * 40, y: 48 + i * 24 }
+      })
+      return next
+    })
+    return newIndices
+  }, [assemblyGroups, cableConnectors.length])
+
+  const duplicateConnectors = useCallback((indices) => {
+    const unique = [...new Set(indices || [])].filter((i) => Number.isFinite(i) && i >= 0).sort((a, b) => a - b)
+    const snapshots = unique.map((i) => snapshotConnectorAt(i)).filter(Boolean)
+    return insertConnectorSnapshots(snapshots, { nameSuffix: ' copy' })
+  }, [insertConnectorSnapshots, snapshotConnectorAt])
+
+  const copyConnectors = useCallback((indices) => {
+    const unique = [...new Set(indices || [])].filter((i) => Number.isFinite(i) && i >= 0).sort((a, b) => a - b)
+    const snapshots = unique.map((i) => snapshotConnectorAt(i)).filter(Boolean)
+    setAssemblyClipboard(snapshots)
+    return snapshots.length
+  }, [snapshotConnectorAt])
+
+  const pasteConnectors = useCallback(() => {
+    if (!assemblyClipboard.length) return []
+    return insertConnectorSnapshots(assemblyClipboard)
+  }, [assemblyClipboard, insertConnectorSnapshots])
+
+  const clearLinksOnConnectors = useCallback((indices) => {
+    const set = new Set((indices || []).filter((i) => Number.isFinite(i)))
+    if (!set.size) return
+    setPinLinks((prev) => {
+      const next = { ...prev }
+      Object.keys(prev).forEach((k) => {
+        const ci = parseInt(String(k).split(':')[0], 10)
+        if (!set.has(ci)) return
+        const v = next[k]
+        delete next[k]
+        if (v) delete next[v]
+      })
+      return next
+    })
+  }, [])
 
   const addLink = useCallback((connectorIndexFrom, pinFrom, connectorIndexTo, pinTo) => {
     setPinLinks((prev) => {
@@ -873,6 +1024,13 @@ export function useCableAssemblyState() {
     setConnectorTypeAt,
     addConnector,
     removeConnector,
+    removeConnectors,
+    duplicateConnectors,
+    copyConnectors,
+    pasteConnectors,
+    clipboardHasItems: assemblyClipboard.length > 0,
+    assignConnectorsToGroup,
+    clearLinksOnConnectors,
     pinLinks,
     addLink,
     removeLink,

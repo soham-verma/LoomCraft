@@ -44,6 +44,13 @@ export default function App() {
     setConnectorTypeAt,
     addConnector,
     removeConnector,
+    removeConnectors,
+    duplicateConnectors,
+    copyConnectors,
+    pasteConnectors,
+    clipboardHasItems,
+    assignConnectorsToGroup,
+    clearLinksOnConnectors,
     pinLinks,
     addLink,
     removeLink,
@@ -81,6 +88,7 @@ export default function App() {
   const [pickerTarget, setPickerTarget] = useState(null) // null | { mode: 'add' } | { mode: 'change', index }
   const [linkingFrom, setLinkingFrom] = useState(null) // null | { connectorIndex, pinNumber }
   const [selectedConnectorIndex, setSelectedConnectorIndex] = useState(null)
+  const [selectedConnectorIndices, setSelectedConnectorIndices] = useState([])
   const fileInputRef = React.useRef(null)
 
   const isAssembly = mode === 'assembly'
@@ -143,6 +151,7 @@ export default function App() {
     setSelectedCablePin(null)
     setLinkingFrom(null)
     setSelectedConnectorIndex(null)
+    setSelectedConnectorIndices([])
   }, [setSelectedCablePin])
 
   const handleSaveAs = () => {
@@ -191,10 +200,12 @@ export default function App() {
         setLinkingFrom(null)
         setSelectedCablePin({ connectorIndex, pinNumber })
         setSelectedConnectorIndex(connectorIndex)
+        setSelectedConnectorIndices([connectorIndex])
         return
       }
       setSelectedCablePin({ connectorIndex, pinNumber })
       setSelectedConnectorIndex(connectorIndex)
+      setSelectedConnectorIndices([connectorIndex])
     },
     [linkingFrom, addLink, setSelectedCablePin]
   )
@@ -216,6 +227,7 @@ export default function App() {
       setLinkingFrom(null)
       setSelectedCablePin({ connectorIndex: toIndex, pinNumber: toPin })
       setSelectedConnectorIndex(toIndex)
+      setSelectedConnectorIndices([toIndex])
     },
     [addLink, setSelectedCablePin]
   )
@@ -470,7 +482,20 @@ export default function App() {
             getInstanceNameAt={getInstanceNameAt}
             getGroupIdAt={getGroupIdAt}
             selectedIndex={focusedConnectorIndex}
-            onSelectConnector={setSelectedConnectorIndex}
+            selectedIndices={selectedConnectorIndices}
+            onSelectConnector={(index, e) => {
+              const additive = e?.shiftKey || e?.metaKey || e?.ctrlKey
+              if (additive) {
+                setSelectedConnectorIndices((prev) => {
+                  const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
+                  return next.length ? next : [index]
+                })
+                setSelectedConnectorIndex(index)
+                return
+              }
+              setSelectedConnectorIndex(index)
+              setSelectedConnectorIndices([index])
+            }}
             onRenameConnector={setConnectorName}
             onChangeType={openChangePicker}
             onRemove={removeConnector}
@@ -503,13 +528,26 @@ export default function App() {
               getPinStateAt={getPinStateAt}
               pinLinks={pinLinks}
               selectedPin={selectedCablePin}
-              selectedConnectorIndex={focusedConnectorIndex}
+              selectedConnectorIndex={selectedConnectorIndex}
+              selectedIndices={selectedConnectorIndices}
               onSelectConnector={setSelectedConnectorIndex}
               onPinClick={handleCablePinClick}
               onLinkPins={handleLinkPins}
               linkingFrom={linkingFrom}
               onRequestChangeType={openChangePicker}
               onRequestRemove={removeConnector}
+              onRequestRemoveMany={removeConnectors}
+              onRequestAddConnector={openAddPicker}
+              onRequestRename={setConnectorName}
+              onRequestDuplicate={duplicateConnectors}
+              onRequestCopy={copyConnectors}
+              onRequestPaste={pasteConnectors}
+              onRequestAssignGroup={assignConnectorsToGroup}
+              onRequestAddGroup={addAssemblyGroup}
+              onRequestAutoArrange={handleAutoArrange}
+              onRequestClearLinks={clearLinksOnConnectors}
+              clipboardHasItems={clipboardHasItems}
+              onSelectionChange={setSelectedConnectorIndices}
               positions={positions}
               onMoveConnector={setConnectorPosition}
               getInstanceNameAt={getInstanceNameAt}
