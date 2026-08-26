@@ -43,13 +43,18 @@
   border-radius: 10px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   user-select: none;
-  overflow: hidden;
+  overflow: visible;
+  z-index: 1;
 }
 
-.connector-card-dragging {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+.connector-card:hover,
+.connector-card-link-source {
+  z-index: 4;
+}
+
+.connector-card-selected {
   border-color: var(--accent);
-  z-index: 5;
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
 .connector-card-unknown {
@@ -64,6 +69,7 @@
   padding: 0 6px 0 10px;
   background: var(--bg-pin);
   border-bottom: 1px solid var(--border);
+  border-radius: 10px 10px 0 0;
   cursor: move;
 }
 
@@ -112,6 +118,34 @@
   color: var(--text-muted);
   font-weight: 700;
   margin-right: 2px;
+  flex-shrink: 0;
+}
+
+.connector-card-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assembly-group-frame {
+  position: absolute;
+  border: 1px dashed rgba(88, 166, 255, 0.35);
+  background: rgba(88, 166, 255, 0.05);
+  border-radius: 14px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.assembly-group-frame-label {
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  opacity: 0.85;
 }
 
 .connector-card-remove {
@@ -143,6 +177,7 @@
   display: flex;
   flex-direction: column;
   padding: 10px 0;
+  border-radius: 0 0 10px 10px;
 }
 
 .pin-row {
@@ -155,6 +190,7 @@
   outline: none;
   transition: background 0.12s ease;
   position: relative;
+  touch-action: none;
 }
 
 .pin-row:hover {
@@ -163,6 +199,10 @@
 
 .pin-row:focus-visible {
   background: rgba(88, 166, 255, 0.12);
+}
+
+.pin-row:last-child {
+  border-radius: 0 0 10px 10px;
 }
 
 .pin-row-dot {
@@ -231,10 +271,108 @@
   box-shadow: inset 0 0 0 1px var(--success);
 }
 
+.pin-row-drop-hover {
+  background: rgba(25, 135, 84, 0.22);
+  box-shadow: inset 0 0 0 1px var(--success);
+}
+
 .pin-row-blocked {
   opacity: 0.3;
   cursor: not-allowed;
   pointer-events: none;
+}
+
+.pin-link-handle {
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg-panel);
+  transform: translateY(-50%) scale(0.72);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+  box-shadow: 0 0 0 2px var(--bg-dark);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.pin-link-handle::before,
+.pin-link-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  border-radius: 1px;
+}
+
+.pin-link-handle::before {
+  width: 8px;
+  height: 1.5px;
+}
+
+.pin-link-handle::after {
+  width: 1.5px;
+  height: 8px;
+}
+
+.pin-row:hover .pin-link-handle,
+.pin-row:focus-visible .pin-link-handle,
+.pin-row-source .pin-link-handle,
+.pin-row-drag-source .pin-link-handle {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+  cursor: crosshair;
+}
+
+.pin-row-blocked .pin-link-handle {
+  display: none;
+}
+
+.cable-viewport-pin-linking {
+  cursor: crosshair;
+}
+
+.cable-viewport-pin-linking .pin-link-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cable-viewport-pin-linking .pin-row-drag-source .pin-link-handle {
+  opacity: 1;
+  pointer-events: none;
+  transform: translateY(-50%) scale(1);
+}
+
+.cable-drag-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.cable-drag-link-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 7 5;
+  filter: drop-shadow(0 0 3px rgba(88, 166, 255, 0.55));
+}
+
+.cable-drag-link-node,
+.cable-drag-link-cursor {
+  fill: var(--bg-panel);
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 
 .cable-zoom-controls {

@@ -1,31 +1,47 @@
 import React, { useMemo } from 'react'
-import { getPinPositions, getConnectorBounds, PIN_RADIUS } from '../connectors/connectorGeometry'
+import { getPinPositions, getConnectorBounds, pinRadiusFor, getCircularLayout, circularShellPath } from '../connectors/connectorGeometry'
 import { getLabelColor } from '../utils/colorUtils'
 import './ConnectorView.css'
 
 const SVG_PADDING = 60
 
-function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelectPin, getLinkInfo }) {
+function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelectPin, getLinkInfo, getConnectorRef }) {
   // Geometry only depends on the connector identity; memoize so we don't
   // rebuild position arrays on every selection or pin update.
-  const { positions, bounds, width, height, shape } = useMemo(() => {
-    if (!connector) return { positions: [], bounds: null, width: 0, height: 0, shape: 'dsub' }
+  const { positions, bounds, width, height, shape, pinR, circular } = useMemo(() => {
+    if (!connector) return { positions: [], bounds: null, width: 0, height: 0, shape: 'dsub', pinR: 6, circular: null }
     const positions = getPinPositions(connector)
     const bounds = getConnectorBounds(connector)
+    const isCircular = connector.shape === 'circular' || connector.layout === 'circular'
     return {
       positions,
       bounds,
       width: bounds.width + SVG_PADDING * 2,
       height: bounds.height + SVG_PADDING * 2,
       shape: connector.shape ?? 'dsub',
+      pinR: pinRadiusFor(connector),
+      circular: isCircular ? getCircularLayout(connector) : null,
     }
   }, [connector])
+
+  const isBarrel = shape === 'jack35mm' && !!connector?.barrel
+
+  // Contact-band rings for a 3.5mm-style plug (audio jack) — visually distinguishes
+  // tip/ring/sleeve segments so the shape reads as "a jack", not a generic pill.
+  const jackBands = useMemo(() => {
+    if (shape !== 'jack35mm' || isBarrel || positions.length < 2) return []
+    const sorted = [...positions].sort((a, b) => a.x - b.x)
+    const bands = []
+    for (let i = 0; i < sorted.length - 1; i++) {
+      bands.push((sorted[i].x + sorted[i + 1].x) / 2)
+    }
+    return bands
+  }, [shape, isBarrel, positions])
 
   if (!connector || !bounds) return null
 
   const svgPadding = SVG_PADDING
   const polarized = !!connector.polarized
-  const isBarrel = shape === 'jack35mm' && !!connector.barrel
 
   const handlePinKey = (e, pinNumber) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -49,18 +65,6 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
           return `M ${verts[0].x} ${verts[0].y} L ${verts[1].x} ${verts[1].y} L ${verts[2].x} ${verts[2].y} Z`
         })()
       : null
-
-  // Contact-band rings for a 3.5mm-style plug (audio jack) — visually distinguishes
-  // tip/ring/sleeve segments so the shape reads as "a jack", not a generic pill.
-  const jackBands = useMemo(() => {
-    if (shape !== 'jack35mm' || isBarrel || positions.length < 2) return []
-    const sorted = [...positions].sort((a, b) => a.x - b.x)
-    const bands = []
-    for (let i = 0; i < sorted.length - 1; i++) {
-      bands.push((sorted[i].x + sorted[i + 1].x) / 2)
-    }
-    return bands
-  }, [shape, isBarrel, positions])
 
   return (
     <div className="connector-view">
@@ -123,7 +127,7 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                   key={p.pinNumber}
                   cx={p.x - bounds.x}
                   cy={p.y - bounds.y}
-                  r={PIN_RADIUS + 3}
+                  r={pinR + 3}
                   fill="url(#bullet-gradient)"
                   stroke="#4a3c1c"
                   strokeWidth="1"
@@ -208,6 +212,39 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
               stroke="var(--border)"
               strokeWidth="2"
             />
+          ) : circular ? (
+            <>
+              <path
+                className="connector-shell"
+                d={circularShellPath({
+                  cx: circular.cx - bounds.x,
+                  cy: circular.cy - bounds.y,
+                  shellR: circular.shellR,
+                  keyway: circular.keyway
+                    ? {
+                        x: circular.keyway.x - bounds.x,
+                        y: circular.keyway.y - bounds.y,
+                        width: circular.keyway.width,
+                        height: circular.keyway.height,
+                      }
+                    : null,
+                })}
+                fill="url(#shell-gradient)"
+                stroke="var(--border)"
+                strokeWidth="2"
+              />
+              {circular.ringRadii.filter((rad) => rad > 0).map((rad, i) => (
+                <circle
+                  key={i}
+                  cx={circular.cx - bounds.x}
+                  cy={circular.cy - bounds.y}
+                  r={rad}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.12)"
+                  strokeWidth="1"
+                />
+              ))}
+            </>
           ) : shape === 'singleRow' ? (
             <rect
               className="connector-shell"
@@ -254,7 +291,7 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
             // pin is round — the same cue used on the board silkscreen, so it
             // matches how these connectors are actually identified in practice.
             const isPinOneSquare = polarized && pinNumber === 1
-            const socketR = PIN_RADIUS + 3
+            const socketR = pinR + 3
             return (
               <g
                 key={pinNumber}
@@ -292,10 +329,10 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                   {isPinOneSquare ? (
                     <rect
                       className={`pin-circle ${isSelected ? 'pin-selected' : ''}`}
-                      x={-PIN_RADIUS}
-                      y={-PIN_RADIUS}
-                      width={PIN_RADIUS * 2}
-                      height={PIN_RADIUS * 2}
+                      x={-pinR}
+                      y={-pinR}
+                      width={pinR * 2}
+                      height={pinR * 2}
                       rx={2}
                       fill={color}
                       stroke={isSelected ? '#fff' : linkedTo ? 'var(--accent)' : 'rgba(0,0,0,0.3)'}
@@ -307,7 +344,7 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                       className={`pin-circle ${isSelected ? 'pin-selected' : ''}`}
                       cx={0}
                       cy={0}
-                      r={PIN_RADIUS}
+                      r={pinR}
                       fill={color}
                       stroke={isSelected ? '#fff' : linkedTo ? 'var(--accent)' : 'rgba(0,0,0,0.3)'}
                       strokeWidth={isSelected ? 3 : linkedTo ? 2 : 1}
@@ -315,13 +352,13 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                     />
                   )}
                   {linkedTo && !isSelected && (
-                    <circle cx={0} cy={0} r={PIN_RADIUS + 4} fill="none" stroke="var(--accent)" strokeWidth="1" opacity="0.6" />
+                    <circle cx={0} cy={0} r={pinR + 4} fill="none" stroke="var(--accent)" strokeWidth="1" opacity="0.6" />
                   )}
                 </g>
                 <text
                   className="pin-number-label"
                   x={0}
-                  y={-PIN_RADIUS - 4 - (shape !== 'xtBullet' ? 2 : 0)}
+                  y={-pinR - 4 - (shape !== 'xtBullet' ? 2 : 0)}
                   textAnchor="middle"
                   fill="var(--text-muted)"
                 >
@@ -333,12 +370,13 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
         </g>
       </svg>
 
-      {/* Pin labels in two rows matching connector layout */}
+      {/* Pin labels in rows matching connector layout */}
       <div className="connector-labels">
-        {[0, 1].map((row) => (
+        {[...new Set(positions.map((p) => p.row))].sort((a, b) => a - b).map((row) => (
           <div key={row} className="pin-label-row">
             {positions
               .filter((p) => p.row === row)
+              .sort((a, b) => a.pinNumber - b.pinNumber)
               .map(({ pinNumber }) => {
                 const state = getPinState(pinNumber)
                 const label = state?.label ?? `Pin ${pinNumber}`
@@ -348,7 +386,7 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                     key={pinNumber}
                     className="pin-label-item"
                     style={{
-                      marginLeft: row === 0 ? 0 : 12,
+                      marginLeft: circular ? 0 : (row % 2 === 1 ? 12 : 0),
                       color: getLabelColor(state?.color ?? '#6c757d'),
                     }}
                   >
@@ -356,7 +394,7 @@ function ConnectorViewImpl({ connector, getPinState, selectedPinNumber, onSelect
                     <span className="pin-label-text" title={label}>{label}</span>
                     {linkedTo && (
                       <span className="pin-label-link" title={`Linked to connector ${linkedTo.connectorIndex + 1}, pin ${linkedTo.pinNumber}`}>
-                        → C{linkedTo.connectorIndex + 1}:{linkedTo.pinNumber}
+                        → {getConnectorRef ? getConnectorRef(linkedTo.connectorIndex) : `C${linkedTo.connectorIndex + 1}`}:{linkedTo.pinNumber}
                       </span>
                     )}
                   </div>

@@ -195,7 +195,226 @@
   border-top: 1px solid var(--border);
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
   flex-shrink: 0;
+}
+
+.connector-picker-footer .custom-form-submit {
+  margin-right: auto;
+}
+
+.connector-picker-modal-form {
+  max-height: min(860px, 94vh);
+}
+
+.connector-picker-item-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.connector-picker-item-actions {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.connector-picker-item-edit,
+.connector-picker-item-delete {
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.connector-picker-item-edit:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.connector-picker-item-delete:hover {
+  color: #dc3545;
+  border-color: #dc3545;
+}
+
+.custom-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.custom-form-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+  padding: 16px 20px 8px;
+}
+
+.custom-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.custom-form-field input,
+.custom-form-field select {
+  padding: 8px 10px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.custom-form-field input:focus,
+.custom-form-field select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.custom-form-field-disabled {
+  opacity: 0.55;
+}
+
+.custom-form-span-2 {
+  grid-column: 1 / -1;
+}
+
+.custom-form-rings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-form-rings-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.custom-form-ring-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px 32px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.custom-form-ring-row input {
+  padding: 8px 10px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.custom-form-ring-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.custom-form-ring-remove,
+.custom-form-ring-add {
+  padding: 6px 10px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.custom-form-ring-remove {
+  width: 32px;
+  padding: 6px 0;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.custom-form-ring-remove:disabled,
+.custom-form-ring-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.custom-form-ring-remove:not(:disabled):hover,
+.custom-form-ring-add:not(:disabled):hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.custom-form-ring-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.custom-form-check {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.custom-form-preview {
+  margin: 4px 20px 0;
+  padding: 10px 12px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  color: var(--accent);
+}
+
+.custom-form-preview-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.custom-form-preview-svg {
+  width: 100%;
+  height: 180px;
+}
+
+.custom-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+}
+
+.custom-form-submit {
+  padding: 8px 16px;
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.custom-form-submit:hover {
+  background: var(--accent-hover);
+}
+
+@media (max-width: 640px) {
+  .custom-form-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 .connector-picker-cancel {

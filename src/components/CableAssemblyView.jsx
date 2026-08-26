@@ -1,13 +1,30 @@
 import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react'
 import { ConnectorIcon } from './ConnectorPicker'
 import { LAYOUT, cardHeightFor, computeDefaultLayout } from '../connectors/autoLayout'
+import { displayConnectorName, shortConnectorRef } from '../utils/connectorLabels'
 import './CableAssemblyView.css'
 
 const MIN_ZOOM = 0.4
 const MAX_ZOOM = 2.2
+const DRAG_LINK_THRESHOLD_PX = 4
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v))
+}
+
+function rubberBandPath(start, end) {
+  const midX = (start.x + end.x) / 2
+  return `M ${start.x} ${start.y} C ${midX} ${start.y}, ${midX} ${end.y}, ${end.x} ${end.y}`
+}
+
+function pinRowAtClient(clientX, clientY) {
+  const el = document.elementFromPoint(clientX, clientY)
+  const row = el?.closest?.('.pin-row')
+  if (!row) return null
+  const connectorIndex = Number(row.dataset.connectorIndex)
+  const pinNumber = Number(row.dataset.pinNumber)
+  if (!Number.isFinite(connectorIndex) || !Number.isFinite(pinNumber)) return null
+  return { connectorIndex, pinNumber }
 }
 
 function CableAssemblyViewImpl({
@@ -16,11 +33,17 @@ function CableAssemblyViewImpl({
   pinLinks,
   selectedPin,
   onPinClick,
+  onLinkPins,
   linkingFrom,
+  selectedConnectorIndex,
+  onSelectConnector,
   onRequestChangeType,
   onRequestRemove,
   positions,
   onMoveConnector,
+  getInstanceNameAt,
+  getGroupIdAt,
+  groups,
 }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -29,6 +52,13 @@ function CableAssemblyViewImpl({
   const lastPosRef = useRef({ x: 0, y: 0 })
   const cardDragRef = useRef({ index: null, startClientX: 0, startClientY: 0, startPos: { x: 0, y: 0 } })
   const viewportRef = useRef(null)
+  const panRef = useRef(pan)
+  const zoomRef = useRef(zoom)
+  const pinWorldPosRef = useRef(null)
+  const onLinkPinsRef = useRef(onLinkPins)
+  const dragGestureRef = useRef(null)
+  const skipPinClickRef = useRef(false)
+  const [dragLink, setDragLink] = useState(null) // { fromIndex, fromPin, start, cursor, hoverTarget }
 
   // Raw (unnormalized) positions: explicit overrides win, otherwise fall back
   // to the deterministic chain layout. A card mid-drag uses its live position.
@@ -60,6 +90,30 @@ function CableAssemblyViewImpl({
     return { xs, ys, heights, totalWidth, totalHeight }
   }, [connectors, rawPositions])
 
+  const groupFrames = useMemo(() => {
+    if (!layout || !groups?.length) return []
+    const pad = LAYOUT.GROUP_PAD
+    const header = LAYOUT.GROUP_HEADER
+    const frames = []
+    groups.forEach((g) => {
+      const indices = connectors.map((_, i) => i).filter((i) => getGroupIdAt?.(i) === g.id)
+      if (!indices.length) return
+      const lefts = indices.map((i) => layout.xs[i])
+      const tops = indices.map((i) => layout.ys[i])
+      const bottoms = indices.map((i) => layout.ys[i] + layout.heights[i])
+      const rights = indices.map((i) => layout.xs[i] + LAYOUT.CARD_WIDTH)
+      frames.push({
+        id: g.id,
+        name: g.name,
+        x: Math.min(...lefts) - pad,
+        y: Math.min(...tops) - pad - header,
+        width: Math.max(...rights) - Math.min(...lefts) + pad * 2,
+        height: Math.max(...bottoms) - Math.min(...tops) + pad * 2 + header,
+      })
+    })
+    return frames
+  }, [layout, groups, connectors, getGroupIdAt])
+
   const pinWorldPos = useCallback(
     (connectorIndex, pinNumber, side) => {
       if (!layout) return null
@@ -72,6 +126,100 @@ function CableAssemblyViewImpl({
     },
     [layout]
   )
+
+  panRef.current = pan
+  zoomRef.current = zoom
+  pinWorldPosRef.current = pinWorldPos
+  onLinkPinsRef.current = onLinkPins
+
+  const clientToViewport = useCallback((clientX, clientY) => {
+    const el = viewportRef.current
+    if (!el) return { x: 0, y: 0 }
+    const rect = el.getBoundingClientRect()
+    return { x: clientX - rect.left, y: clientY - rect.top }
+  }, [])
+
+  const worldToViewport = useCallback((pt) => ({
+    x: pt.x * zoomRef.current + panRef.current.x,
+    y: pt.y * zoomRef.current + panRef.current.y,
+  }), [])
+
+  const handlePinPointerDown = useCallback(
+    (e, connectorIndex, pinNumber, blocked) => {
+      if (blocked || e.button !== 0) return
+      // Click-to-link is already in progress: let the existing click handler
+      // complete it. Starting a new drag here would steal the gesture.
+      if (linkingFrom && linkingFrom.connectorIndex !== connectorIndex) return
+      e.stopPropagation()
+
+      const gesture = {
+        fromIndex: connectorIndex,
+        fromPin: pinNumber,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        active: false,
+        cancelled: false,
+        startVp: null,
+      }
+      dragGestureRef.current = gesture
+
+      const onMove = (ev) => {
+        const g = dragGestureRef.current
+        if (!g || g.cancelled) return
+        const dist = Math.hypot(ev.clientX - g.startClientX, ev.clientY - g.startClientY)
+        if (!g.active) {
+          if (dist < DRAG_LINK_THRESHOLD_PX) return
+          g.active = true
+          const world = pinWorldPosRef.current?.(g.fromIndex, g.fromPin, 'right')
+          g.startVp = world ? worldToViewport(world) : clientToViewport(g.startClientX, g.startClientY)
+        }
+        const cursor = clientToViewport(ev.clientX, ev.clientY)
+        const hit = pinRowAtClient(ev.clientX, ev.clientY)
+        const hoverTarget = hit && hit.connectorIndex !== g.fromIndex ? hit : null
+        setDragLink({
+          fromIndex: g.fromIndex,
+          fromPin: g.fromPin,
+          start: g.startVp,
+          cursor,
+          hoverTarget,
+        })
+      }
+
+      const onUp = (ev) => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onUp)
+        const g = dragGestureRef.current
+        dragGestureRef.current = null
+        setDragLink(null)
+        if (!g || g.cancelled || !g.active) return
+        skipPinClickRef.current = true
+        window.setTimeout(() => {
+          skipPinClickRef.current = false
+        }, 0)
+        const hit = pinRowAtClient(ev.clientX, ev.clientY)
+        if (hit && hit.connectorIndex !== g.fromIndex) {
+          onLinkPinsRef.current?.(g.fromIndex, g.fromPin, hit.connectorIndex, hit.pinNumber)
+        }
+      }
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onUp)
+    },
+    [clientToViewport, worldToViewport, linkingFrom]
+  )
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (!dragGestureRef.current && !dragLink) return
+      if (dragGestureRef.current) dragGestureRef.current.cancelled = true
+      setDragLink(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [dragLink])
 
   const linkPaths = useMemo(() => {
     if (!layout) return []
@@ -102,7 +250,7 @@ function CableAssemblyViewImpl({
   }, [])
 
   const handleMouseDown = useCallback((e) => {
-    if (e.target.closest('.connector-card') || e.button !== 0) return
+    if (dragGestureRef.current || e.target.closest('.connector-card') || e.target.closest('.pin-link-handle') || e.button !== 0) return
     draggingRef.current = true
     lastPosRef.current = { x: e.clientX, y: e.clientY }
     if (viewportRef.current) viewportRef.current.style.cursor = 'grabbing'
@@ -188,11 +336,18 @@ function CableAssemblyViewImpl({
   return (
     <div className="cable-assembly-view">
       <div
-        className="cable-viewport"
+        className={`cable-viewport${dragLink ? ' cable-viewport-pin-linking' : ''}`}
         ref={viewportRef}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
       >
+        {dragLink && (
+          <svg className="cable-drag-overlay" aria-hidden="true">
+            <path className="cable-drag-link-path" d={rubberBandPath(dragLink.start, dragLink.cursor)} />
+            <circle className="cable-drag-link-node" cx={dragLink.start.x} cy={dragLink.start.y} r="5" />
+            <circle className="cable-drag-link-cursor" cx={dragLink.cursor.x} cy={dragLink.cursor.y} r="4.5" />
+          </svg>
+        )}
         <div
           className="cable-world"
           style={{
@@ -201,6 +356,16 @@ function CableAssemblyViewImpl({
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           }}
         >
+          {groupFrames.map((f) => (
+            <div
+              key={f.id}
+              className="assembly-group-frame"
+              style={{ left: f.x, top: f.y, width: f.width, height: f.height }}
+            >
+              <span className="assembly-group-frame-label">{f.name}</span>
+            </div>
+          ))}
+
           <svg
             className="cable-wires-svg"
             width={layout.totalWidth}
@@ -225,12 +390,15 @@ function CableAssemblyViewImpl({
             const left = layout.xs[i]
             const top = layout.ys[i]
             const isDragging = dragOverride?.index === i
+            const isDragSourceCard = dragLink?.fromIndex === i
+            const isCardSelected = selectedConnectorIndex === i
             if (!connector) {
               return (
                 <div
                   key={i}
-                  className="connector-card connector-card-unknown"
+                  className={`connector-card connector-card-unknown${isCardSelected ? ' connector-card-selected' : ''}`}
                   style={{ left, top, width: LAYOUT.CARD_WIDTH, height: LAYOUT.HEADER_H + LAYOUT.PAD_Y * 2 }}
+                  onClick={() => onSelectConnector?.(i)}
                 >
                   <div className="connector-card-header" onMouseDown={(e) => handleCardHeaderMouseDown(e, i)}>
                     <span className="connector-card-type-btn">Connector {i + 1}</span>
@@ -251,24 +419,32 @@ function CableAssemblyViewImpl({
             }
 
             const pinNumbers = Array.from({ length: connector.totalPins }, (_, n) => n + 1)
+            const instanceName = getInstanceNameAt?.(i) ?? ''
+            const displayName = displayConnectorName(connector, instanceName, i)
+            const canDragLink = connectors.filter(Boolean).length > 1
 
             return (
               <div
                 key={i}
-                className={`connector-card ${isDragging ? 'connector-card-dragging' : ''}`}
+                className={`connector-card ${isDragging ? 'connector-card-dragging' : ''} ${isDragSourceCard ? 'connector-card-link-source' : ''} ${isCardSelected ? 'connector-card-selected' : ''}`}
                 style={{ left, top, width: LAYOUT.CARD_WIDTH, height }}
+                onClick={(e) => {
+                  if (e.target.closest('.pin-row') || e.target.closest('button')) return
+                  onSelectConnector?.(i)
+                }}
               >
                 <div className="connector-card-header" onMouseDown={(e) => handleCardHeaderMouseDown(e, i)}>
                   <button
                     type="button"
                     className="connector-card-type-btn"
                     onClick={() => onRequestChangeType(i)}
-                    title="Change connector type"
+                    title={instanceName.trim() ? `${displayName} (${connector.name}) — change type` : 'Change connector type'}
                   >
                     <span className="connector-card-icon">
-                      <ConnectorIcon shape={connector.shape ?? 'dsub'} totalPins={connector.totalPins} polarized={connector.polarized} barrel={connector.barrel} />
+                      <ConnectorIcon shape={connector.shape ?? 'dsub'} totalPins={connector.totalPins} polarized={connector.polarized} barrel={connector.barrel} layout={connector.layout} rows={connector.rows} rings={connector.rings} keyway={connector.keyway} />
                     </span>
-                    <span className="connector-card-index">C{i + 1}</span> {connector.name}
+                    <span className="connector-card-index">C{i + 1}</span>
+                    <span className="connector-card-label">{displayName}</span>
                   </button>
                   {i > 0 && (
                     <button
@@ -292,28 +468,45 @@ function CableAssemblyViewImpl({
                       : null
 
                     const isSelected =
-                      !linkingFrom && selectedPin?.connectorIndex === i && selectedPin?.pinNumber === pinNumber
-                    const isSource = linkingFrom?.connectorIndex === i && linkingFrom?.pinNumber === pinNumber
-                    const isBlockedDuringLinking = !!linkingFrom && linkingFrom.connectorIndex === i && !isSource
-                    const isEligibleTarget = !!linkingFrom && linkingFrom.connectorIndex !== i
+                      !linkingFrom && !dragLink && selectedPin?.connectorIndex === i && selectedPin?.pinNumber === pinNumber
+                    const isClickSource = linkingFrom?.connectorIndex === i && linkingFrom?.pinNumber === pinNumber
+                    const isDragSource = dragLink?.fromIndex === i && dragLink?.fromPin === pinNumber
+                    const isSource = isClickSource || isDragSource
+                    const isBlockedDuringLinking = !!linkingFrom && linkingFrom.connectorIndex === i && !isClickSource
+                    const isBlockedDuringDrag = !!dragLink && dragLink.fromIndex === i && !isDragSource
+                    const isBlocked = isBlockedDuringLinking || isBlockedDuringDrag
+                    const isEligibleTarget =
+                      (!!linkingFrom && linkingFrom.connectorIndex !== i) ||
+                      (!!dragLink && dragLink.fromIndex !== i)
+                    const isDropHover =
+                      dragLink?.hoverTarget?.connectorIndex === i && dragLink?.hoverTarget?.pinNumber === pinNumber
 
                     const rowClass = [
                       'pin-row',
                       isSelected && 'pin-row-selected',
                       isSource && 'pin-row-source',
+                      isDragSource && 'pin-row-drag-source',
                       isEligibleTarget && 'pin-row-target',
-                      isBlockedDuringLinking && 'pin-row-blocked',
+                      isDropHover && 'pin-row-drop-hover',
+                      isBlocked && 'pin-row-blocked',
                     ].filter(Boolean).join(' ')
 
                     return (
                       <div
                         key={pinNumber}
                         className={rowClass}
-                        onClick={() => { if (!isBlockedDuringLinking) onPinClick(i, pinNumber) }}
+                        data-connector-index={i}
+                        data-pin-number={pinNumber}
+                        onPointerDown={(e) => handlePinPointerDown(e, i, pinNumber, isBlockedDuringLinking)}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={() => {
+                          if (skipPinClickRef.current) return
+                          if (!isBlockedDuringLinking) onPinClick(i, pinNumber)
+                        }}
                         onKeyDown={(e) => handlePinKey(e, i, pinNumber, isBlockedDuringLinking)}
                         role="button"
                         tabIndex={isBlockedDuringLinking ? -1 : 0}
-                        aria-label={`Connector ${i + 1}, Pin ${pinNumber}: ${label}`}
+                        aria-label={`${displayName}, Pin ${pinNumber}: ${label}`}
                         aria-pressed={isSelected}
                         aria-disabled={isBlockedDuringLinking}
                       >
@@ -324,12 +517,13 @@ function CableAssemblyViewImpl({
                         <span className="pin-row-index">{pinNumber}</span>
                         <span className="pin-row-label" title={label}>
                           {label}
-                          {linked && <span className="pin-row-linked-tag"> → C{linked.connectorIndex + 1}:{linked.pinNumber}</span>}
+                          {linked && <span className="pin-row-linked-tag"> → {shortConnectorRef(connectors[linked.connectorIndex], getInstanceNameAt?.(linked.connectorIndex), linked.connectorIndex)}:{linked.pinNumber}</span>}
                         </span>
                         <span
                           className="pin-row-dot pin-row-dot-right"
                           style={linked && linked.connectorIndex >= i ? { background: color, borderColor: color } : undefined}
                         />
+                        {canDragLink && <span className="pin-link-handle" aria-hidden="true" />}
                       </div>
                     )
                   })}

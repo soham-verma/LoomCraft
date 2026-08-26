@@ -1,5 +1,6 @@
 name = "loomcraft"
 compatibility_date = "2026-02-10"
+workers_dev = true
 
 # SPA: serve real files under dist/ first; only then fall back to /index.html.
 # If you see "disallowed MIME type text/html" for /assets/*.js, the hashed file
@@ -7,3 +8,13 @@ compatibility_date = "2026-02-10"
 [assets]
 directory = "./dist"
 not_found_handling = "single-page-application"
+
+# Make this Worker the origin for the production hostname.
+# Without a custom domain, Cloudflare proxies to the DNS origin (historically
+# GitHub Pages). Full (strict) SSL then returns 526 when that origin cert does
+# not cover loomcraft.sohamverma.com — cached HTML can still load while
+# /assets/*.js fail. If deploy errors because a CNAME already exists, delete
+# the loomcraft record in Cloudflare DNS and redeploy.
+[[routes]]
+pattern = "loomcraft.sohamverma.com"
+custom_domain = true

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useConnectorState } from './useConnectorState'
-import { CONNECTOR_TYPES, DB25_HYP_SEED_CONFIG } from '../connectors/config'
-import { computeAutoLayout } from '../connectors/autoLayout'
+import { DB25_HYP_SEED_CONFIG } from '../connectors/config'
+import { getConnectorType, getCustomConnectors } from '../connectors/registry'
+import { computeAutoLayout, computeGroupedLayout } from '../connectors/autoLayout'
 
 const CABLE_STORAGE_KEY = 'connector-cable-assembly'
 const STORAGE_KEY = 'connector-pin-tool'
@@ -110,11 +111,61 @@ function sanitizePositions(obj) {
   return next
 }
 
-function sanitizeCableConnectors(arr) {
+function sanitizeInstanceName(value) {
+  return typeof value === 'string' ? value : ''
+}
+
+function sanitizeGroupId(value, validIds) {
+  if (typeof value !== 'string' || !value) return null
+  if (validIds && !validIds.has(value)) return null
+  return value
+}
+
+function sanitizeAssemblyGroups(arr) {
+  if (!Array.isArray(arr)) return []
+  const seen = new Set()
+  const next = []
+  arr.forEach((g) => {
+    if (!g || typeof g !== 'object') return
+    const id = typeof g.id === 'string' && g.id.trim() ? g.id.trim() : null
+    if (!id || seen.has(id)) return
+    seen.add(id)
+    const name = typeof g.name === 'string' && g.name.trim() ? g.name.trim() : 'Group'
+    next.push({ id, name })
+  })
+  return next
+}
+
+function sanitizeSubtype(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function sanitizeHarnessCables(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {}
+  const next = {}
+  Object.entries(obj).forEach(([key, val]) => {
+    if (!key || !val || typeof val !== 'object' || Array.isArray(val)) return
+    const cable = {}
+    ;['gauge', 'length', 'wirecount', 'colors', 'color_code', 'shield', 'type', 'notes', 'category', 'wirelabels'].forEach((k) => {
+      if (val[k] != null) cable[k] = val[k]
+    })
+    next[key] = cable
+  })
+  return next
+}
+
+function emptyExtraConnector() {
+  return { connectorTypeId: 'DB9', pinOverrides: {}, instanceName: '', groupId: null, gender: '' }
+}
+
+function sanitizeCableConnectors(arr, validGroupIds) {
   if (!Array.isArray(arr)) return null
   return arr.map((c) => ({
-    connectorTypeId: c?.connectorTypeId && CONNECTOR_TYPES[c.connectorTypeId] ? c.connectorTypeId : 'DB9',
+    connectorTypeId: c?.connectorTypeId && getConnectorType(c.connectorTypeId) ? c.connectorTypeId : 'DB9',
     pinOverrides: c?.pinOverrides && typeof c.pinOverrides === 'object' ? c.pinOverrides : {},
+    instanceName: sanitizeInstanceName(c?.instanceName),
+    groupId: sanitizeGroupId(c?.groupId, validGroupIds),
+    gender: sanitizeSubtype(c?.gender ?? c?.subtype),
   }))
 }
 
@@ -126,10 +177,10 @@ function sanitizeCableConnectors(arr) {
 function sanitizeLinks(links, baseConnectorTypeId, cableConnectors) {
   if (!links || typeof links !== 'object') return {}
   const totals = []
-  const baseConn = baseConnectorTypeId ? CONNECTOR_TYPES[baseConnectorTypeId] : null
+  const baseConn = baseConnectorTypeId ? getConnectorType(baseConnectorTypeId) : null
   totals.push(baseConn?.totalPins ?? 0)
   for (const c of cableConnectors) {
-    const conn = c?.connectorTypeId ? CONNECTOR_TYPES[c.connectorTypeId] : null
+    const conn = c?.connectorTypeId ? getConnectorType(c.connectorTypeId) : null
     totals.push(conn?.totalPins ?? 0)
   }
   const isValid = (ci, pn) => Number.isFinite(ci) && ci >= 0 && ci < totals.length && pn >= 1 && pn <= totals[ci]
@@ -174,20 +225,30 @@ export function useCableAssemblyState() {
     resetAllPins: baseResetAllPins,
     storageError: baseStorageError,
     clearStorageError,
+    customConnectors,
+    addCustomConnector,
+    updateCustomConnector: baseUpdateCustomConnector,
+    deleteCustomConnector: baseDeleteCustomConnector,
+    connectorTypeId: baseConnectorTypeId,
   } = base
 
   const [cableConnectors, setCableConnectors] = useState(() => {
     const saved = loadCableState()
-    const sanitized = sanitizeCableConnectors(saved.connectors)
-    if (sanitized && sanitized.length >= 1) return sanitized
-    if (saved.connectorTypeIdB && CONNECTOR_TYPES[saved.connectorTypeIdB]) {
+    const groups = sanitizeAssemblyGroups(saved.assemblyGroups)
+    const validIds = new Set(groups.map((g) => g.id))
+    const sanitized = sanitizeCableConnectors(saved.connectors, validIds)
+    if (sanitized) return sanitized.length ? sanitized : [emptyExtraConnector()]
+    if (saved.connectorTypeIdB && getConnectorType(saved.connectorTypeIdB)) {
       const overrides = saved.connectorB?.[saved.connectorTypeIdB]?.pinOverrides
       return [{
         connectorTypeId: saved.connectorTypeIdB,
         pinOverrides: overrides && typeof overrides === 'object' ? overrides : {},
+        instanceName: '',
+        groupId: null,
+        gender: '',
       }]
     }
-    return [{ connectorTypeId: 'DB9', pinOverrides: {} }]
+    return [emptyExtraConnector()]
   })
 
   const [pinLinks, setPinLinks] = useState(() => {
@@ -195,8 +256,8 @@ export function useCableAssemblyState() {
     const links = saved.pinLinks && typeof saved.pinLinks === 'object' ? saved.pinLinks : {}
     const migrated = migratePinLinks(links)
     const main = loadMainStorage()
-    const baseTypeId = main.lastConnector && CONNECTOR_TYPES[main.lastConnector] ? main.lastConnector : 'DB25'
-    const cableArr = sanitizeCableConnectors(saved.connectors) ?? []
+    const baseTypeId = main.lastConnector && getConnectorType(main.lastConnector) ? main.lastConnector : 'DB25'
+    const cableArr = sanitizeCableConnectors(saved.connectors, new Set(sanitizeAssemblyGroups(saved.assemblyGroups).map((g) => g.id))) ?? []
     return sanitizeLinks(migrated, baseTypeId, cableArr)
   })
 
@@ -206,6 +267,27 @@ export function useCableAssemblyState() {
     const saved = loadCableState()
     return typeof saved.assemblyName === 'string' ? saved.assemblyName : ''
   })
+  const [baseInstanceName, setBaseInstanceName] = useState(() => {
+    const saved = loadCableState()
+    return sanitizeInstanceName(saved.baseInstanceName)
+  })
+  const [baseGroupId, setBaseGroupId] = useState(() => {
+    const saved = loadCableState()
+    const groups = sanitizeAssemblyGroups(saved.assemblyGroups)
+    return sanitizeGroupId(saved.baseGroupId, new Set(groups.map((g) => g.id)))
+  })
+  const [assemblyGroups, setAssemblyGroups] = useState(() => {
+    const saved = loadCableState()
+    return sanitizeAssemblyGroups(saved.assemblyGroups)
+  })
+  const [baseGender, setBaseGender] = useState(() => {
+    const saved = loadCableState()
+    return sanitizeSubtype(saved.baseGender)
+  })
+  const [harnessCables, setHarnessCables] = useState(() => {
+    const saved = loadCableState()
+    return sanitizeHarnessCables(saved.harnessCables)
+  })
   const [positions, setPositions] = useState(() => {
     const saved = loadCableState()
     return sanitizePositions(saved.positions)
@@ -213,17 +295,17 @@ export function useCableAssemblyState() {
 
   // Memoize derived list of resolved connector types for consumers.
   const cableConnectorTypes = useMemo(
-    () => cableConnectors.map((c) => CONNECTOR_TYPES[c.connectorTypeId] ?? null),
-    [cableConnectors]
+    () => cableConnectors.map((c) => getConnectorType(c.connectorTypeId) ?? null),
+    [cableConnectors, customConnectors]
   )
 
   const getConnector = useCallback(
     (index) => {
       if (index === 0) return baseConnector
       const c = cableConnectors[index - 1]
-      return c ? CONNECTOR_TYPES[c.connectorTypeId] ?? null : null
+      return c ? getConnectorType(c.connectorTypeId) ?? null : null
     },
-    [baseConnector, cableConnectors]
+    [baseConnector, cableConnectors, customConnectors]
   )
 
   const getPinStateAt = useCallback(
@@ -233,11 +315,11 @@ export function useCableAssemblyState() {
       if (!c) return { label: `Pin ${pinNumber}`, color: '#6c757d', presetId: 'unassigned' }
       const override = c.pinOverrides[pinNumber]
       if (override) return override
-      const conn = CONNECTOR_TYPES[c.connectorTypeId]
+      const conn = getConnectorType(c.connectorTypeId)
       const label = conn?.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
       return { label, color: '#6c757d', presetId: 'unassigned' }
     },
-    [baseGetPinState, cableConnectors]
+    [baseGetPinState, cableConnectors, customConnectors]
   )
 
   const updatePinAt = useCallback(
@@ -268,20 +350,127 @@ export function useCableAssemblyState() {
         const idx = connectorIndex - 1
         if (!prev[idx]) return prev
         const next = [...prev]
-        const conn = CONNECTOR_TYPES[connectorTypeId]
+        const target = prev[idx]
+        const conn = getConnectorType(connectorTypeId)
         const baseDefaults = conn ? getDefaultPinOverrides(conn) : {}
-        next[idx] = { connectorTypeId, pinOverrides: baseDefaults }
+        next[idx] = {
+          connectorTypeId,
+          pinOverrides: baseDefaults,
+          instanceName: target.instanceName ?? '',
+          groupId: target.groupId ?? null,
+          gender: target.gender ?? '',
+        }
         return next
       })
       // When the type changes, drop any links targeting now-invalid pin numbers.
-      setPinLinks((prev) => pruneLinksForConnector(prev, connectorIndex, CONNECTOR_TYPES[connectorTypeId]))
+      setPinLinks((prev) => pruneLinksForConnector(prev, connectorIndex, getConnectorType(connectorTypeId)))
     },
     [setConnectorTypeId]
   )
 
-  const addConnector = useCallback((connectorTypeId = 'DB9') => {
-    const resolvedId = CONNECTOR_TYPES[connectorTypeId] ? connectorTypeId : 'DB9'
-    setCableConnectors((prev) => [...prev, { connectorTypeId: resolvedId, pinOverrides: {} }])
+  const deleteCustomConnector = useCallback((id) => {
+    const db9 = getConnectorType('DB9')
+    setCableConnectors((prev) => {
+      const next = prev.map((c) =>
+        c.connectorTypeId === id
+          ? { connectorTypeId: 'DB9', pinOverrides: db9 ? getDefaultPinOverrides(db9) : {}, instanceName: c.instanceName ?? '', groupId: c.groupId ?? null, gender: c.gender ?? '' }
+          : c
+      )
+      setPinLinks((links) => sanitizeLinks(links, baseConnectorTypeId === id ? 'DB25' : baseConnectorTypeId, next))
+      return next
+    })
+    baseDeleteCustomConnector(id)
+  }, [baseDeleteCustomConnector, baseConnectorTypeId])
+
+  const updateCustomConnector = useCallback((id, params) => {
+    const updated = baseUpdateCustomConnector(id, params)
+    if (!updated) return null
+    setPinLinks((prev) => {
+      let next = prev
+      if (baseConnectorTypeId === id) next = pruneLinksForConnector(next, 0, updated)
+      cableConnectors.forEach((c, i) => {
+        if (c.connectorTypeId === id) next = pruneLinksForConnector(next, i + 1, updated)
+      })
+      return next
+    })
+    return updated
+  }, [baseUpdateCustomConnector, baseConnectorTypeId, cableConnectors])
+
+  const addConnector = useCallback((connectorTypeId = 'DB9', extras = {}) => {
+    const resolvedId = getConnectorType(connectorTypeId) ? connectorTypeId : 'DB9'
+    const groupId = extras?.groupId && assemblyGroups.some((g) => g.id === extras.groupId) ? extras.groupId : null
+    const instanceName = sanitizeInstanceName(extras?.instanceName)
+    setCableConnectors((prev) => [...prev, {
+      connectorTypeId: resolvedId,
+      pinOverrides: {},
+      instanceName,
+      groupId,
+      gender: sanitizeSubtype(extras?.gender ?? extras?.subtype),
+    }])
+  }, [assemblyGroups])
+
+  const setConnectorName = useCallback((connectorIndex, name) => {
+    const trimmed = sanitizeInstanceName(name)
+    if (connectorIndex === 0) {
+      setBaseInstanceName(trimmed)
+      return
+    }
+    setCableConnectors((prev) => {
+      const idx = connectorIndex - 1
+      if (!prev[idx]) return prev
+      const next = [...prev]
+      next[idx] = { ...next[idx], instanceName: trimmed }
+      return next
+    })
+  }, [])
+
+  const setConnectorGender = useCallback((connectorIndex, gender) => {
+    const trimmed = sanitizeSubtype(gender)
+    if (connectorIndex === 0) {
+      setBaseGender(trimmed)
+      return
+    }
+    setCableConnectors((prev) => {
+      const idx = connectorIndex - 1
+      if (!prev[idx]) return prev
+      const next = [...prev]
+      next[idx] = { ...next[idx], gender: trimmed }
+      return next
+    })
+  }, [])
+
+  const setConnectorGroup = useCallback((connectorIndex, groupId) => {
+    const resolved = groupId && assemblyGroups.some((g) => g.id === groupId) ? groupId : null
+    if (connectorIndex === 0) {
+      setBaseGroupId(resolved)
+      return
+    }
+    setCableConnectors((prev) => {
+      const idx = connectorIndex - 1
+      if (!prev[idx]) return prev
+      const next = [...prev]
+      next[idx] = { ...next[idx], groupId: resolved }
+      return next
+    })
+  }, [assemblyGroups])
+
+  const addAssemblyGroup = useCallback((name) => {
+    const trimmed = typeof name === 'string' && name.trim() ? name.trim() : 'New group'
+    const id = `grp-${crypto.randomUUID?.() ?? Date.now().toString(36)}`
+    const group = { id, name: trimmed }
+    setAssemblyGroups((prev) => [...prev, group])
+    return group
+  }, [])
+
+  const renameAssemblyGroup = useCallback((id, name) => {
+    const trimmed = typeof name === 'string' && name.trim() ? name.trim() : 'Group'
+    setAssemblyGroups((prev) => prev.map((g) => (g.id === id ? { ...g, name: trimmed } : g)))
+  }, [])
+
+  const deleteAssemblyGroup = useCallback((id) => {
+    setAssemblyGroups((prev) => prev.filter((g) => g.id !== id))
+    setBaseGroupId((prev) => (prev === id ? null : prev))
+    setCableConnectors((prev) => prev.map((c) => (c.groupId === id ? { ...c, groupId: null } : c)))
   }, [])
 
   const removeConnector = useCallback((connectorIndex) => {
@@ -305,14 +494,17 @@ export function useCableAssemblyState() {
    *  [base, ...cable] connector type array the caller already has on hand. */
   const autoArrange = useCallback(
     (connectorsList) => {
-      const computed = computeAutoLayout(connectorsList, pinLinks)
+      const groupIds = [baseGroupId, ...cableConnectors.map((c) => c.groupId ?? null)]
+      const computed = assemblyGroups.length
+        ? computeGroupedLayout(connectorsList, pinLinks, groupIds, assemblyGroups)
+        : computeAutoLayout(connectorsList, pinLinks)
       const next = {}
       Object.entries(computed).forEach(([idx, pos]) => {
         next[idx] = pos
       })
       setPositions(next)
     },
-    [pinLinks]
+    [pinLinks, assemblyGroups, baseGroupId, cableConnectors]
   )
 
   const addLink = useCallback((connectorIndexFrom, pinFrom, connectorIndexTo, pinTo) => {
@@ -360,7 +552,7 @@ export function useCableAssemblyState() {
       setCableConnectors((prev) => {
         const c = prev[connectorIndex - 1]
         if (!c) return prev
-        const conn = CONNECTOR_TYPES[c.connectorTypeId]
+        const conn = getConnectorType(c.connectorTypeId)
         if (!conn) return prev
         const next = [...prev]
         next[connectorIndex - 1] = { ...c, pinOverrides: getDefaultPinOverrides(conn) }
@@ -376,7 +568,7 @@ export function useCableAssemblyState() {
       setCableConnectors((prev) => {
         const c = prev[connectorIndex - 1]
         if (!c) return prev
-        const conn = CONNECTOR_TYPES[c.connectorTypeId]
+        const conn = getConnectorType(c.connectorTypeId)
         const def = conn?.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
         const next = [...prev]
         next[connectorIndex - 1] = {
@@ -396,16 +588,27 @@ export function useCableAssemblyState() {
   useEffect(() => {
     const handle = setTimeout(() => {
       const payload = {
-        connectors: cableConnectors.map((c) => ({ connectorTypeId: c.connectorTypeId, pinOverrides: c.pinOverrides })),
+        connectors: cableConnectors.map((c) => ({
+          connectorTypeId: c.connectorTypeId,
+          pinOverrides: c.pinOverrides,
+          instanceName: c.instanceName ?? '',
+          groupId: c.groupId ?? null,
+          gender: c.gender ?? '',
+        })),
         pinLinks,
         assemblyName,
+        baseInstanceName,
+        baseGroupId,
+        baseGender,
+        assemblyGroups,
+        harnessCables,
         positions,
       }
       const err = saveCableState(payload)
       if (err) setCableStorageError(err.message || 'Failed to save cable assembly')
     }, PERSIST_DEBOUNCE_MS)
     return () => clearTimeout(handle)
-  }, [cableConnectors, pinLinks, assemblyName, positions])
+  }, [cableConnectors, pinLinks, assemblyName, baseInstanceName, baseGroupId, baseGender, assemblyGroups, harnessCables, positions])
 
   /**
    * Replace cable state from a config or an import payload.
@@ -414,36 +617,59 @@ export function useCableAssemblyState() {
    */
   const applyCableState = useCallback((next, baseTypeIdHint) => {
     if (!next || typeof next !== 'object') {
-      setCableConnectors([{ connectorTypeId: 'DB9', pinOverrides: {} }])
+      setCableConnectors([emptyExtraConnector()])
       setPinLinks({})
       setSelectedCablePin(null)
       setAssemblyName('')
+      setBaseInstanceName('')
+      setBaseGroupId(null)
+      setBaseGender('')
+      setHarnessCables({})
+      setAssemblyGroups([])
       setPositions({})
       return
     }
-    const sanitized = sanitizeCableConnectors(next.connectors)
+    const groups = sanitizeAssemblyGroups(next.assemblyGroups)
+    const validIds = new Set(groups.map((g) => g.id))
+    const sanitized = sanitizeCableConnectors(next.connectors, validIds)
     const cableArr = sanitized && sanitized.length >= 1
       ? sanitized
-      : [{ connectorTypeId: 'DB9', pinOverrides: {} }]
+      : [emptyExtraConnector()]
+    setAssemblyGroups(groups)
     setCableConnectors(cableArr)
-    const baseTypeId = baseTypeIdHint && CONNECTOR_TYPES[baseTypeIdHint] ? baseTypeIdHint : null
+    const baseTypeId = baseTypeIdHint && getConnectorType(baseTypeIdHint) ? baseTypeIdHint : null
     setPinLinks(sanitizeLinks(migratePinLinks(next.pinLinks), baseTypeId, cableArr))
     setSelectedCablePin(null)
     setAssemblyName(typeof next.assemblyName === 'string' ? next.assemblyName : '')
+    setBaseInstanceName(sanitizeInstanceName(next.baseInstanceName))
+    setBaseGroupId(sanitizeGroupId(next.baseGroupId, validIds))
+    setBaseGender(sanitizeSubtype(next.baseGender))
+    setHarnessCables(sanitizeHarnessCables(next.harnessCables))
     setPositions(sanitizePositions(next.positions))
   }, [])
 
   const saveAsConfig = useCallback(
     (name) => {
       const extras = {
-        cableConnectors: cableConnectors.map((c) => ({ connectorTypeId: c.connectorTypeId, pinOverrides: { ...c.pinOverrides } })),
+        cableConnectors: cableConnectors.map((c) => ({
+          connectorTypeId: c.connectorTypeId,
+          pinOverrides: { ...c.pinOverrides },
+          instanceName: c.instanceName ?? '',
+          groupId: c.groupId ?? null,
+          gender: c.gender ?? '',
+        })),
         pinLinks: { ...pinLinks },
         assemblyName,
+        baseInstanceName,
+        baseGroupId,
+        baseGender,
+        assemblyGroups,
+        harnessCables,
         positions,
       }
       return baseSaveAsConfig(name, extras)
     },
-    [baseSaveAsConfig, cableConnectors, pinLinks, assemblyName, positions]
+    [baseSaveAsConfig, cableConnectors, pinLinks, assemblyName, baseInstanceName, baseGroupId, baseGender, assemblyGroups, harnessCables, positions]
   )
 
   const loadConfig = useCallback(
@@ -452,7 +678,7 @@ export function useCableAssemblyState() {
       if (!config) return null
       if (Array.isArray(config.cableConnectors)) {
         applyCableState(
-          { connectors: config.cableConnectors, pinLinks: config.pinLinks, assemblyName: config.assemblyName, positions: config.positions },
+          { connectors: config.cableConnectors, pinLinks: config.pinLinks, assemblyName: config.assemblyName, positions: config.positions, baseInstanceName: config.baseInstanceName, baseGroupId: config.baseGroupId, baseGender: config.baseGender, assemblyGroups: config.assemblyGroups, harnessCables: config.harnessCables },
           config.connectorTypeId
         )
       } else {
@@ -467,13 +693,24 @@ export function useCableAssemblyState() {
   const exportToFile = useCallback(() => {
     baseExportToFile({
       cableAssembly: {
-        connectors: cableConnectors.map((c) => ({ connectorTypeId: c.connectorTypeId, pinOverrides: c.pinOverrides })),
+        connectors: cableConnectors.map((c) => ({
+          connectorTypeId: c.connectorTypeId,
+          pinOverrides: c.pinOverrides,
+          instanceName: c.instanceName ?? '',
+          groupId: c.groupId ?? null,
+          gender: c.gender ?? '',
+        })),
         pinLinks,
         assemblyName,
+        baseInstanceName,
+        baseGroupId,
+        baseGender,
+        assemblyGroups,
+        harnessCables,
         positions,
       },
     })
-  }, [baseExportToFile, cableConnectors, pinLinks, assemblyName, positions])
+  }, [baseExportToFile, cableConnectors, pinLinks, assemblyName, baseInstanceName, baseGroupId, baseGender, assemblyGroups, harnessCables, positions])
 
   const importFromFile = useCallback(
     (file) =>
@@ -490,6 +727,137 @@ export function useCableAssemblyState() {
     clearStorageError()
     setCableStorageError(null)
   }, [clearStorageError])
+
+  const getInstanceNameAt = useCallback(
+    (index) => (index === 0 ? baseInstanceName : (cableConnectors[index - 1]?.instanceName ?? '')),
+    [baseInstanceName, cableConnectors]
+  )
+
+  const getGroupIdAt = useCallback(
+    (index) => (index === 0 ? baseGroupId : (cableConnectors[index - 1]?.groupId ?? null)),
+    [baseGroupId, cableConnectors]
+  )
+
+  const getGenderAt = useCallback(
+    (index) => (index === 0 ? baseGender : (cableConnectors[index - 1]?.gender ?? '')),
+    [baseGender, cableConnectors]
+  )
+
+  const applyHarness = useCallback((draft) => {
+    const list = Array.isArray(draft?.connectors) ? draft.connectors : []
+    if (!list.length) return
+
+    const createdIds = new Map()
+    const resolveTypeId = (c) => {
+      if (c.typeId && getConnectorType(c.typeId)) return c.typeId
+      if (c.createCustom) {
+        const key = `${c.createCustom.name}|${c.createCustom.totalPins}|${c.createCustom.presetId || 'grid'}`
+        if (createdIds.has(key)) return createdIds.get(key)
+        const existing = getCustomConnectors().find((x) => (
+          x.name === c.createCustom.name && x.totalPins === c.createCustom.totalPins
+        ))
+        if (existing) {
+          createdIds.set(key, existing.id)
+          return existing.id
+        }
+        const created = addCustomConnector(c.createCustom)
+        createdIds.set(key, created.id)
+        return created.id
+      }
+      return 'DB9'
+    }
+
+    const resolved = list.map((c) => ({ ...c, typeId: resolveTypeId(c) }))
+
+    const oldNames = [baseInstanceName, ...cableConnectors.map((c) => c.instanceName)]
+    const nameToOld = new Map()
+    oldNames.forEach((n, i) => {
+      if (n && !nameToOld.has(n)) nameToOld.set(n, i)
+    })
+
+    const overridesFor = (c, oldIndex) => {
+      const overrides = {}
+      for (let i = 1; i <= c.pincount; i++) {
+        const raw = c.pinLabels?.[i - 1]
+        const label = raw != null && String(raw).trim() ? String(raw).trim() : `Pin ${i}`
+        const prev = oldIndex != null ? (oldIndex === 0 ? baseGetPinState(i) : cableConnectors[oldIndex - 1]?.pinOverrides?.[i]) : null
+        overrides[i] = {
+          label,
+          color: prev?.color ?? '#6c757d',
+          presetId: prev?.presetId ?? 'unassigned',
+        }
+      }
+      return overrides
+    }
+
+    const first = resolved[0]
+    const firstOld = nameToOld.get(first.designator) ?? 0
+    const firstOverrides = overridesFor(first, firstOld)
+    if (first.typeId === baseConnectorTypeId) {
+      Object.entries(firstOverrides).forEach(([n, o]) => baseUpdatePin(Number(n), { label: o.label }))
+    } else {
+      applyConnectorConfig({ connectorTypeId: first.typeId, pinOverrides: firstOverrides })
+    }
+    setBaseInstanceName(sanitizeInstanceName(first.designator))
+    setBaseGender(sanitizeSubtype(first.subtype))
+
+    const extras = resolved.slice(1).map((c) => {
+      const oldIndex = nameToOld.has(c.designator) ? nameToOld.get(c.designator) : null
+      const prev = oldIndex != null && oldIndex > 0 ? cableConnectors[oldIndex - 1] : null
+      return {
+        connectorTypeId: c.typeId,
+        pinOverrides: overridesFor(c, oldIndex),
+        instanceName: sanitizeInstanceName(c.designator),
+        groupId: prev?.groupId ?? (oldIndex === 0 ? baseGroupId : null),
+        gender: sanitizeSubtype(c.subtype),
+      }
+    })
+    setCableConnectors(extras.length ? extras : [emptyExtraConnector()])
+
+    const nameToIndex = Object.fromEntries(resolved.map((c, i) => [c.designator, i]))
+    const nextLinks = {}
+    ;(draft.links || []).forEach((link) => {
+      const ci = nameToIndex[link.from]
+      const cj = nameToIndex[link.to]
+      if (ci == null || cj == null) return
+      if (!Number.isFinite(link.fromPin) || !Number.isFinite(link.toPin)) return
+      const k = `${ci}:${link.fromPin}`
+      const v = `${cj}:${link.toPin}`
+      nextLinks[k] = v
+      nextLinks[v] = k
+    })
+    const extraForSanitize = extras.length ? extras : [emptyExtraConnector()]
+    setPinLinks(sanitizeLinks(nextLinks, first.typeId, extraForSanitize))
+
+    const nextPos = {}
+    resolved.forEach((c, newIdx) => {
+      const oldIdx = nameToOld.has(c.designator) ? nameToOld.get(c.designator) : (newIdx < oldNames.length ? newIdx : null)
+      if (oldIdx == null) return
+      const pos = positions?.[String(oldIdx)]
+      if (pos) nextPos[String(newIdx)] = pos
+    })
+    setPositions(nextPos)
+
+    if (typeof draft.assemblyName === 'string') setAssemblyName(draft.assemblyName)
+    setHarnessCables(sanitizeHarnessCables(draft.cables))
+
+    setSelectedCablePin((prev) => {
+      if (!prev) return prev
+      if (prev.connectorIndex >= resolved.length) return null
+      if (prev.pinNumber > resolved[prev.connectorIndex].pincount) return null
+      return prev
+    })
+  }, [
+    addCustomConnector,
+    applyConnectorConfig,
+    baseConnectorTypeId,
+    baseGetPinState,
+    baseUpdatePin,
+    baseInstanceName,
+    baseGroupId,
+    cableConnectors,
+    positions,
+  ])
 
   return {
     ...base,
@@ -517,9 +885,26 @@ export function useCableAssemblyState() {
     clearStorageError: clearAllStorageErrors,
     assemblyName,
     setAssemblyName,
+    baseInstanceName,
+    baseGroupId,
+    assemblyGroups,
+    setConnectorName,
+    setConnectorGroup,
+    addAssemblyGroup,
+    renameAssemblyGroup,
+    deleteAssemblyGroup,
+    getInstanceNameAt,
+    getGroupIdAt,
+    getGenderAt,
+    setConnectorGender,
+    applyHarness,
+    harnessCables,
     positions,
     setConnectorPosition,
     autoArrange,
+    addCustomConnector,
+    updateCustomConnector,
+    deleteCustomConnector,
   }
 }
 

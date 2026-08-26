@@ -502,8 +502,17 @@
   overflow: hidden;
 }
 
+.app-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .connector-library-sidebar {
-  width: 240px;
+  width: 270px;
   flex-shrink: 0;
   background: var(--bg-panel);
   border-right: 1px solid var(--border);
@@ -533,12 +542,18 @@
 
 .connector-library-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
   background: var(--bg-dark);
   border: 1px solid var(--border);
   border-radius: 8px;
+  cursor: pointer;
+}
+
+.connector-library-item-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .connector-library-item-index {
@@ -546,6 +561,15 @@
   font-weight: 700;
   color: var(--text-muted);
   flex-shrink: 0;
+  padding-top: 4px;
+}
+
+.connector-library-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .connector-library-item-name {
@@ -565,6 +589,128 @@
 
 .connector-library-item-name:hover {
   background: rgba(88, 166, 255, 0.12);
+  color: var(--accent);
+}
+
+.connector-library-item-type {
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.connector-library-item-type:hover {
+  color: var(--accent);
+}
+
+.connector-library-item-group {
+  max-width: 88px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  padding: 2px 4px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 0.65rem;
+}
+
+.connector-library-rename-input {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--accent);
+  color: var(--text);
+}
+
+.connector-library-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.connector-library-group-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.connector-library-group-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 2px 4px;
+  font-size: 0.75rem;
+}
+
+.connector-library-group-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 2px 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-library-group-name:hover {
+  color: var(--accent);
+}
+
+.connector-library-group-name-static {
+  cursor: default;
+}
+
+.connector-library-group-name-static:hover {
+  color: var(--text);
+}
+
+.connector-library-group-count {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.connector-library-group-add {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.connector-library-group-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.connector-library-add-group {
+  margin-top: 8px;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.connector-library-add-group:hover {
+  border-color: var(--accent);
   color: var(--accent);
 }
 
@@ -620,6 +766,7 @@
 
 .app-canvas {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 24px;
   display: flex;
@@ -694,6 +841,9 @@
   .app-main {
     flex-direction: column;
     overflow: auto;
+  }
+  .app-workspace {
+    min-height: 420px;
   }
   .app-canvas {
     padding: 12px;

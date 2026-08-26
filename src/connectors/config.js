@@ -1,11 +1,44 @@
 /**
  * Connector type definitions: pin count, rows, shape, and default labels.
  * Pin positions are in "connector space": row index and column index.
- * shape: 'dsub' (trapezoid) or 'singleRow' (rounded rect). Omitted = dsub.
+ * shape: 'dsub' (trapezoid), 'singleRow' (rounded rect), 'circular', 'jack35mm', etc.
+ * Custom user-defined types live in registry.js and merge with this catalog at runtime.
  */
 
-function pinLabels(n) {
+export function pinLabels(n) {
   return Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, `Pin ${i + 1}`]))
+}
+
+function idcType(n) {
+  const half = n / 2
+  return {
+    id: `IDC_${n}`,
+    name: `IDC / ribbon (${n}-pin)`,
+    shape: 'singleRow',
+    layout: 'grid',
+    stagger: false,
+    numbering: 'column',
+    polarized: true,
+    rows: [half, half],
+    totalPins: n,
+    defaultLabels: pinLabels(n),
+  }
+}
+
+function header2Type(pins) {
+  const cols = pins / 2
+  return {
+    id: `HEADER_2X${cols}`,
+    name: `Pin header 2×${cols} (${pins}-pin)`,
+    shape: 'singleRow',
+    layout: 'grid',
+    stagger: false,
+    numbering: 'column',
+    polarized: true,
+    rows: [cols, cols],
+    totalPins: pins,
+    defaultLabels: pinLabels(pins),
+  }
 }
 
 export const CONNECTOR_TYPES = {
@@ -377,11 +410,80 @@ export const CONNECTOR_TYPES = {
     totalPins: 3,
     defaultLabels: { 1: 'Signal', 2: '+5V (VCC)', 3: 'GND' },
   },
+  DA15: {
+    id: 'DA15',
+    name: 'DA-15 (DB-15)',
+    shape: 'dsub',
+    stagger: true,
+    rows: [8, 7],
+    totalPins: 15,
+    defaultLabels: pinLabels(15),
+  },
+  HD15: {
+    id: 'HD15',
+    name: 'HD-15 (VGA)',
+    shape: 'dsub',
+    stagger: true,
+    rows: [5, 5, 5],
+    totalPins: 15,
+    defaultLabels: {
+      1: 'R', 2: 'G', 3: 'B', 4: 'ID2', 5: 'GND',
+      6: 'R GND', 7: 'G GND', 8: 'B GND', 9: '+5V', 10: 'GND',
+      11: 'ID0', 12: 'SDA', 13: 'HSync', 14: 'VSync', 15: 'SCL',
+    },
+  },
+  DC37: {
+    id: 'DC37',
+    name: 'DC-37 (DB-37)',
+    shape: 'dsub',
+    stagger: true,
+    rows: [19, 18],
+    totalPins: 37,
+    defaultLabels: pinLabels(37),
+  },
+  DD50: {
+    id: 'DD50',
+    name: 'DD-50 (50-pin D-Sub)',
+    shape: 'dsub',
+    stagger: true,
+    rows: [17, 16, 17],
+    totalPins: 50,
+    defaultLabels: pinLabels(50),
+  },
+  IDC_10: idcType(10),
+  IDC_14: idcType(14),
+  IDC_16: idcType(16),
+  IDC_20: idcType(20),
+  IDC_26: idcType(26),
+  IDC_34: idcType(34),
+  IDC_40: idcType(40),
+  IDC_50: idcType(50),
+  IDC_64: idcType(64),
+  HEADER_2X5: header2Type(10),
+  HEADER_2X8: header2Type(16),
+  HEADER_2X10: header2Type(20),
+  HEADER_2X13: header2Type(26),
+  HEADER_2X20: header2Type(40),
+  HEADER_2X25: header2Type(50),
+  LEMO_19: {
+    id: 'LEMO_19',
+    name: 'Lemo / Fisher (19-pin)',
+    shape: 'circular',
+    layout: 'circular',
+    rings: [1, 6, 12],
+    keyway: true,
+    rows: [19],
+    totalPins: 19,
+    defaultLabels: pinLabels(19),
+  },
 }
 
 /** Connector groups for dropdown optgroup. Order matches display order. */
 export const CONNECTOR_GROUPS = [
-  { label: 'D-Sub / Serial', ids: ['DB25', 'DB25_HYP', 'DB9', 'RS232'] },
+  { label: 'D-Sub / Serial', ids: ['DB25', 'DB25_HYP', 'DB9', 'RS232', 'DA15', 'HD15', 'DC37', 'DD50'] },
+  { label: 'IDC / ribbon', ids: ['IDC_10', 'IDC_14', 'IDC_16', 'IDC_20', 'IDC_26', 'IDC_34', 'IDC_40', 'IDC_50', 'IDC_64'] },
+  { label: 'Pin headers', ids: ['HEADER_2X5', 'HEADER_2X8', 'HEADER_2X10', 'HEADER_2X13', 'HEADER_2X20', 'HEADER_2X25'] },
+  { label: 'Circular', ids: ['LEMO_19'] },
   { label: '3.5mm jack', ids: ['JACK_35MM_2', 'JACK_35MM_3', 'JACK_35MM_4'] },
   { label: 'USB', ids: ['USB2'] },
   { label: 'JST GH', ids: ['JST_GH_2', 'JST_GH_3', 'JST_GH_4', 'JST_GH_5', 'JST_GH_6', 'JST_GH_8', 'JST_GH_10', 'JST_GH_12'] },

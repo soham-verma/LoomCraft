@@ -12,9 +12,11 @@ function PinSidePanelImpl({
   onClose,
   /** Cable mode: connectorIndex, other connectors + indices, link helpers */
   connectorIndex,
+  connectorName,
   otherConnectors,
   connectorIndices,
   linkedTo,
+  linkedToName,
   onRemoveLink,
   onStartLink,
   isLinkingSource,
@@ -83,8 +85,10 @@ function PinSidePanelImpl({
   const colorId = useId()
 
   const pinTitle = useMemo(
-    () => (connectorIndex != null ? `Connector ${connectorIndex + 1} — Pin ${pinNumber}` : `Pin ${pinNumber}`),
-    [connectorIndex, pinNumber]
+    () => (connectorIndex != null
+      ? `${connectorName || `Connector ${connectorIndex + 1}`} — Pin ${pinNumber}`
+      : `Pin ${pinNumber}`),
+    [connectorIndex, connectorName, pinNumber]
   )
 
   if (pinNumber == null) return null
@@ -159,7 +163,7 @@ function PinSidePanelImpl({
             <label>Point-to-point link</label>
             {linkedTo != null ? (
               <div className="pin-link-status">
-                <span className="pin-link-text">Linked to Connector {linkedTo.connectorIndex + 1} pin {linkedTo.pinNumber}</span>
+                <span className="pin-link-text">Linked to {linkedToName || `Connector ${linkedTo.connectorIndex + 1}`} pin {linkedTo.pinNumber}</span>
                 <button type="button" className="pin-btn pin-btn-unlink" onClick={() => onRemoveLink?.(connectorIndex, pinNumber)}>
                   Unlink
                 </button>

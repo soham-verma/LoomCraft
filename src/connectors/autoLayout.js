@@ -11,6 +11,9 @@ export const LAYOUT = {
   GAP_Y: 36,
   MARGIN: 48,
   STAGGER_Y: 64,
+  GROUP_PAD: 20,
+  GROUP_HEADER: 26,
+  GROUP_GAP_X: 64,
 }
 
 export function cardHeightFor(connector) {
@@ -25,6 +28,43 @@ export function computeDefaultLayout(connectors) {
   connectors.forEach((_, i) => {
     positions[i] = { x, y: LAYOUT.MARGIN + (i % 2 === 1 ? LAYOUT.STAGGER_Y : 0) }
     x += LAYOUT.CARD_WIDTH + LAYOUT.GAP_X
+  })
+  return positions
+}
+
+/**
+ * Stack connectors by assembly group (columns), with ungrouped items in a
+ * final column. Used when the user has defined named groups.
+ */
+export function computeGroupedLayout(connectors, _pinLinks, groupIds, groups) {
+  const n = connectors.length
+  if (n === 0) return {}
+  const buckets = []
+  const known = new Set()
+  ;(groups || []).forEach((g) => {
+    if (!g?.id) return
+    known.add(g.id)
+    buckets.push({ id: g.id, indices: [] })
+  })
+  const ungrouped = []
+  for (let i = 0; i < n; i++) {
+    const gid = groupIds?.[i]
+    const bucket = gid && known.has(gid) ? buckets.find((b) => b.id === gid) : null
+    if (bucket) bucket.indices.push(i)
+    else ungrouped.push(i)
+  }
+  if (ungrouped.length) buckets.push({ id: null, indices: ungrouped })
+
+  const positions = {}
+  let x = LAYOUT.MARGIN
+  buckets.forEach((bucket) => {
+    if (!bucket.indices.length) return
+    let y = LAYOUT.MARGIN + LAYOUT.GROUP_HEADER
+    bucket.indices.forEach((i) => {
+      positions[i] = { x, y }
+      y += cardHeightFor(connectors[i]) + LAYOUT.GAP_Y
+    })
+    x += LAYOUT.CARD_WIDTH + LAYOUT.GROUP_GAP_X
   })
   return positions
 }

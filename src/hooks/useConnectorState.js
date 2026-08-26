@@ -1,5 +1,15 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { CONNECTOR_TYPES, DEFAULT_PRESET_ID, COLOR_PRESETS } from '../connectors/config'
+import { DEFAULT_PRESET_ID, COLOR_PRESETS } from '../connectors/config'
+import {
+  getConnectorType,
+  getCustomConnectors,
+  setCustomConnectorsCache,
+  persistCustomConnectors,
+  buildCustomConnector,
+  normalizeCustomConnector,
+  mergeConnectorTypes,
+  mergeConnectorGroups,
+} from '../connectors/registry'
 
 const STORAGE_KEY = 'connector-pin-tool'
 const PERSIST_DEBOUNCE_MS = 200
@@ -56,7 +66,7 @@ function writeStorage(updater) {
   }
 }
 
-const EXPORT_VERSION = 2
+const EXPORT_VERSION = 3
 
 function buildExportData(extras) {
   const data = loadStorage()
@@ -66,6 +76,7 @@ function buildExportData(extras) {
     connectors: data.connectors ?? {},
     savedConfigs: Array.isArray(data.savedConfigs) ? data.savedConfigs : [],
     lastConnector: data.lastConnector ?? 'DB25',
+    customConnectors: getCustomConnectors(),
   }
   if (extras && typeof extras === 'object') {
     return { ...base, ...extras }
@@ -83,12 +94,19 @@ function downloadJson(data, filename) {
   URL.revokeObjectURL(url)
 }
 
+function ingestCustomConnectors(list) {
+  const next = setCustomConnectorsCache(list)
+  persistCustomConnectors(next)
+  return next
+}
+
 export function useConnectorState() {
+  const [customConnectors, setCustomConnectors] = useState(() => getCustomConnectors())
   const [connectorTypeId, setConnectorTypeId] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
       const data = raw ? JSON.parse(raw) : {}
-      return data.lastConnector && CONNECTOR_TYPES[data.lastConnector] ? data.lastConnector : 'DB25'
+      return data.lastConnector && getConnectorType(data.lastConnector) ? data.lastConnector : 'DB25'
     } catch {
       return 'DB25'
     }
@@ -101,8 +119,42 @@ export function useConnectorState() {
   /** When set during a config load, the init effect uses these overrides instead of reading storage. */
   const pendingOverridesRef = useRef(null)
 
-  const connector = CONNECTOR_TYPES[connectorTypeId]
+  const connectorTypes = useMemo(() => mergeConnectorTypes(customConnectors), [customConnectors])
+  const connectorGroups = useMemo(() => mergeConnectorGroups(customConnectors), [customConnectors])
+  const connector = connectorTypes[connectorTypeId] ?? null
   const isHydrated = connector != null
+
+  const applyCustomList = useCallback((list) => {
+    const next = ingestCustomConnectors(list)
+    setCustomConnectors(next)
+    return next
+  }, [])
+
+  const addCustomConnector = useCallback((params) => {
+    const created = buildCustomConnector(params)
+    applyCustomList([...getCustomConnectors(), created])
+    return created
+  }, [applyCustomList])
+
+  const updateCustomConnector = useCallback((id, params) => {
+    const existing = getCustomConnectors().find((c) => c.id === id)
+    if (!existing) return null
+    const updated = buildCustomConnector({ ...params, id })
+    applyCustomList(getCustomConnectors().map((c) => (c.id === id ? updated : c)))
+    if (id === connectorTypeId && existing.totalPins !== updated.totalPins) {
+      setReloadToken((t) => t + 1)
+    }
+    return updated
+  }, [applyCustomList, connectorTypeId])
+
+  const deleteCustomConnector = useCallback((id) => {
+    applyCustomList(getCustomConnectors().filter((c) => c.id !== id))
+    if (connectorTypeId === id) setConnectorTypeId('DB25')
+  }, [applyCustomList, connectorTypeId])
+
+  useEffect(() => {
+    if (!connector && connectorTypeId) setConnectorTypeId('DB25')
+  }, [connector, connectorTypeId])
 
   // Initialize or switch connector: merge saved overrides with defaults for this connector.
   useEffect(() => {
@@ -123,8 +175,9 @@ export function useConnectorState() {
     } else {
       setPinOverrides(base)
     }
-    // reloadToken intentionally included so external "load same connector" forces re-init
-  }, [connectorTypeId, connector, reloadToken])
+    // reloadToken / totalPins: re-init when type identity or pin count changes, not when
+    // the custom type object is rebuilt (e.g. a name edit).
+  }, [connectorTypeId, connector?.totalPins, reloadToken])
 
   // Persist on change (debounced to coalesce rapid edits and reduce JSON.stringify pressure).
   useEffect(() => {
@@ -133,7 +186,7 @@ export function useConnectorState() {
       const err = writeStorage((data) => {
         const all = data.connectors ?? {}
         all[connectorTypeId] = { pinOverrides }
-        return { ...data, connectors: all, lastConnector: connectorTypeId }
+        return { ...data, connectors: all, lastConnector: connectorTypeId, customConnectors: getCustomConnectors() }
       })
       if (err) setStorageError(err.message || 'Failed to save')
     }, PERSIST_DEBOUNCE_MS)
@@ -185,7 +238,7 @@ export function useConnectorState() {
    * because `reloadToken` is bumped to force the init effect to re-run.
    */
   const applyConnectorConfig = useCallback(({ connectorTypeId: nextId, pinOverrides: nextOverrides }) => {
-    if (!nextId || !CONNECTOR_TYPES[nextId]) return
+    if (!nextId || !getConnectorType(nextId)) return
     pendingOverridesRef.current = nextOverrides && typeof nextOverrides === 'object' ? nextOverrides : null
     if (nextId === connectorTypeId) {
       setReloadToken((t) => t + 1)
@@ -205,6 +258,7 @@ export function useConnectorState() {
         name: trimmed,
         connectorTypeId,
         pinOverrides: { ...pinOverrides },
+        customConnectors: getCustomConnectors(),
         ...(extras && typeof extras === 'object' ? extras : {}),
       }
       configs.push(newConfig)
@@ -224,13 +278,19 @@ export function useConnectorState() {
       const configs = loadSavedConfigs()
       const config = configs.find((c) => c.id === id)
       if (!config?.connectorTypeId) return null
+      if (Array.isArray(config.customConnectors) && config.customConnectors.length) {
+        const incoming = config.customConnectors.map(normalizeCustomConnector).filter(Boolean)
+        const byId = Object.fromEntries(getCustomConnectors().map((c) => [c.id, c]))
+        incoming.forEach((c) => { byId[c.id] = c })
+        applyCustomList(Object.values(byId))
+      }
       applyConnectorConfig({
         connectorTypeId: config.connectorTypeId,
         pinOverrides: config.pinOverrides ?? {},
       })
       return config
     },
-    [applyConnectorConfig]
+    [applyConnectorConfig, applyCustomList]
   )
 
   const deleteConfig = useCallback((id) => {
@@ -267,11 +327,17 @@ export function useConnectorState() {
           }
           const connectors = data.connectors && typeof data.connectors === 'object' ? data.connectors : {}
           const incomingSaved = Array.isArray(data.savedConfigs) ? data.savedConfigs : []
-          const lastConnector = CONNECTOR_TYPES[data.lastConnector] ? data.lastConnector : 'DB25'
+          const incomingCustom = Array.isArray(data.customConnectors)
+            ? data.customConnectors.map(normalizeCustomConnector).filter(Boolean)
+            : getCustomConnectors()
+          ingestCustomConnectors(incomingCustom)
+          setCustomConnectors(incomingCustom)
+          const lastConnector = getConnectorType(data.lastConnector) ? data.lastConnector : 'DB25'
           const toStore = {
             connectors,
             savedConfigs: incomingSaved,
             lastConnector,
+            customConnectors: incomingCustom,
           }
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore))
@@ -307,13 +373,16 @@ export function useConnectorState() {
 
   const clearStorageError = useCallback(() => setStorageError(null), [])
 
-  const connectorTypes = useMemo(() => CONNECTOR_TYPES, [])
-
   return {
     connectorTypeId,
     setConnectorTypeId,
     connector,
     connectorTypes,
+    connectorGroups,
+    customConnectors,
+    addCustomConnector,
+    updateCustomConnector,
+    deleteCustomConnector,
     pinOverrides,
     setPinOverrides,
     applyConnectorConfig,

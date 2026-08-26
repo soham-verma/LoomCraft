@@ -1,0 +1,13 @@
+# HTML must revalidate so a new deploy cannot leave browsers/CDN on a shell
+# that points at hashed /assets/* files from a previous build.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+  CDN-Cache-Control: no-store
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+  CDN-Cache-Control: no-store
+
+# Vite content-hashed bundles are safe to cache long-term.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
