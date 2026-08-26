@@ -75,20 +75,6 @@
   flex-wrap: wrap;
 }
 
-.btn-change-project-connector {
-  padding: 8px 12px;
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  font-size: 0.85rem;
-}
-
-.btn-change-project-connector:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 .assembly-name-wrap {
   display: flex;
   align-items: center;
@@ -772,6 +758,17 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
+}
+
+.app-canvas-render {
+  padding: 0;
+  overflow: hidden;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.app-canvas-render > * {
+  height: 100%;
 }
 
 .app-canvas > * {

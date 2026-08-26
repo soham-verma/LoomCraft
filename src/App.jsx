@@ -1,13 +1,27 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react'
 import { useCableAssemblyState } from './hooks/useCableAssemblyState'
-import { ConnectorView } from './components/ConnectorView'
 import { CableAssemblyView } from './components/CableAssemblyView'
+import { HarnessRenderView } from './components/HarnessRenderView'
 import { PinSidePanel } from './components/PinSidePanel'
 import { ConnectorPicker } from './components/ConnectorPicker'
 import { ConnectorLibrarySidebar } from './components/ConnectorLibrarySidebar'
 import { AssemblyTextEditor } from './components/AssemblyTextEditor'
 import { displayConnectorName, shortConnectorRef } from './utils/connectorLabels'
 import './App.css'
+
+const VIEW_STORAGE_KEY = 'loomcraft-app-view'
+
+function loadPersistedView() {
+  try {
+    const raw = localStorage.getItem(VIEW_STORAGE_KEY)
+    if (raw === 'render') return 'render'
+    // Legacy Project / Single Connector / cable tab names all map to Assembly.
+    if (raw === 'assembly' || raw === 'cable' || raw === 'project' || raw === 'single') return 'assembly'
+    return 'assembly'
+  } catch {
+    return 'assembly'
+  }
+}
 
 export default function App() {
   const {
@@ -17,8 +31,6 @@ export default function App() {
     addCustomConnector,
     updateCustomConnector,
     deleteCustomConnector,
-    selectedPinNumber,
-    setSelectedPinNumber,
     isHydrated,
     savedConfigs,
     saveAsConfig,
@@ -61,8 +73,7 @@ export default function App() {
     customConnectors,
   } = useCableAssemblyState()
 
-  const [mode, setMode] = useState('single')
-  const [projectViewIndex, setProjectViewIndex] = useState(0)
+  const [mode, setMode] = useState(loadPersistedView)
   const [saveName, setSaveName] = useState('')
   const [showSaveInput, setShowSaveInput] = useState(false)
   const [showSavedList, setShowSavedList] = useState(false)
@@ -72,43 +83,34 @@ export default function App() {
   const [selectedConnectorIndex, setSelectedConnectorIndex] = useState(null)
   const fileInputRef = React.useRef(null)
 
-  const isCableMode = mode === 'cable'
-  const selectedPin = isCableMode ? selectedCablePin : selectedPinNumber
+  const isAssembly = mode === 'assembly'
+  const isRender = mode === 'render'
+  const selectedPin = isAssembly ? selectedCablePin : null
 
-  // Build the cable list once, preserving indices (no filter that could skew links).
-  // Connector 0 is the base; entries 1..N come from `cableConnectorTypes` and may be null
-  // if a connector type is unknown (renderers handle null gracefully).
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, mode)
+    } catch {
+      /* ignore quota / private-mode failures */
+    }
+  }, [mode])
+
+  // Connector 0 is the base; entries 1..N come from `cableConnectorTypes`.
   const cableConnectorsList = useMemo(
     () => [connector, ...cableConnectorTypes],
     [connector, cableConnectorTypes]
   )
 
-  // If the connector currently shown in Project view gets removed from the
-  // assembly elsewhere, fall back to the base connector.
-  useEffect(() => {
-    if (projectViewIndex >= cableConnectorsList.length) setProjectViewIndex(0)
-  }, [projectViewIndex, cableConnectorsList.length])
-
-  const projectConnector = cableConnectorsList[projectViewIndex] ?? null
-
-  // The connector index a selected pin belongs to, regardless of mode —
-  // Assembly mode carries it on the selection object, Project mode always
-  // refers to whichever connector is currently being viewed.
-  const effectiveConnectorIndex = useMemo(() => {
-    if (selectedPin == null) return null
-    return isCableMode ? selectedPin.connectorIndex : projectViewIndex
-  }, [selectedPin, isCableMode, projectViewIndex])
+  const effectiveConnectorIndex = selectedPin?.connectorIndex ?? null
 
   const selectedPinState = useMemo(() => {
     if (selectedPin == null) return null
-    if (isCableMode) return getPinStateAt(selectedPin.connectorIndex, selectedPin.pinNumber)
-    return getPinStateAt(projectViewIndex, selectedPin)
-  }, [selectedPin, isCableMode, projectViewIndex, getPinStateAt])
+    return getPinStateAt(selectedPin.connectorIndex, selectedPin.pinNumber)
+  }, [selectedPin, getPinStateAt])
 
   const selectedLink = useMemo(() => {
     if (effectiveConnectorIndex == null || selectedPin == null) return null
-    const pinNumber = typeof selectedPin === 'object' ? selectedPin.pinNumber : selectedPin
-    return getLinkedPin(effectiveConnectorIndex, pinNumber)
+    return getLinkedPin(effectiveConnectorIndex, selectedPin.pinNumber)
   }, [effectiveConnectorIndex, selectedPin, getLinkedPin])
 
   const otherConnectorsForPanel = useMemo(() => {
@@ -121,7 +123,6 @@ export default function App() {
     return cableConnectorsList.map((_, i) => i).filter((i) => i !== effectiveConnectorIndex)
   }, [cableConnectorsList, effectiveConnectorIndex])
 
-  // Esc cancels an in-progress pin link from anywhere on the page.
   useEffect(() => {
     if (!linkingFrom) return
     const onKey = (e) => {
@@ -132,6 +133,17 @@ export default function App() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [linkingFrom])
+
+  const goAssembly = useCallback(() => {
+    setMode('assembly')
+  }, [])
+
+  const goRender = useCallback(() => {
+    setMode('render')
+    setSelectedCablePin(null)
+    setLinkingFrom(null)
+    setSelectedConnectorIndex(null)
+  }, [setSelectedCablePin])
 
   const handleSaveAs = () => {
     if (saveName.trim()) {
@@ -167,8 +179,6 @@ export default function App() {
     cableConnectorsList.forEach((_, i) => resetAllPinsAt(i))
   }
 
-  // Unified pin click handler for the assembly canvas: either completes an
-  // in-progress link (when linkingFrom is set) or opens the inspector.
   const handleCablePinClick = useCallback(
     (connectorIndex, pinNumber) => {
       if (linkingFrom) {
@@ -189,23 +199,16 @@ export default function App() {
     [linkingFrom, addLink, setSelectedCablePin]
   )
 
-  // Starting a link works from either tab: Project view has no canvas of its
-  // own to click a target pin on, so kicking off a link there switches into
-  // Assembly mode with the source pin already set.
   const handleStartLink = useCallback(
     (connectorIndex, pinNumber) => {
       setLinkingFrom({ connectorIndex, pinNumber })
       setSelectedCablePin(null)
-      setSelectedPinNumber(null)
-      setMode('cable')
     },
-    [setSelectedCablePin, setSelectedPinNumber]
+    [setSelectedCablePin]
   )
 
   const handleCancelLink = useCallback(() => setLinkingFrom(null), [])
 
-  // Drag-to-link from the assembly canvas: complete independently of click-to-link
-  // so a drag gesture never fights pin selection / linkingFrom.
   const handleLinkPins = useCallback(
     (fromIndex, fromPin, toIndex, toPin) => {
       if (fromIndex === toIndex) return
@@ -219,27 +222,20 @@ export default function App() {
 
   const handleUpdateSelectedPin = useCallback(
     (_pinNum, updates) => {
-      if (isCableMode && typeof selectedPin === 'object' && selectedPin) {
+      if (typeof selectedPin === 'object' && selectedPin) {
         updatePinAt(selectedPin.connectorIndex, selectedPin.pinNumber, updates)
-      } else if (!isCableMode && selectedPin != null) {
-        updatePinAt(projectViewIndex, selectedPin, updates)
       }
     },
-    [selectedPin, isCableMode, projectViewIndex, updatePinAt]
+    [selectedPin, updatePinAt]
   )
 
   const handleResetSelectedPin = useCallback(() => {
-    if (isCableMode && typeof selectedPin === 'object' && selectedPin) {
+    if (typeof selectedPin === 'object' && selectedPin) {
       resetPinAt(selectedPin.connectorIndex, selectedPin.pinNumber)
-    } else if (!isCableMode && selectedPin != null) {
-      resetPinAt(projectViewIndex, selectedPin)
     }
-  }, [selectedPin, isCableMode, projectViewIndex, resetPinAt])
+  }, [selectedPin, resetPinAt])
 
-  const closePanel = useCallback(
-    () => (isCableMode ? setSelectedCablePin(null) : setSelectedPinNumber(null)),
-    [isCableMode, setSelectedCablePin, setSelectedPinNumber]
-  )
+  const closePanel = useCallback(() => setSelectedCablePin(null), [setSelectedCablePin])
 
   const openAddPicker = useCallback((groupId = null) => setPickerTarget({ mode: 'add', groupId }), [])
   const openChangePicker = useCallback((index) => setPickerTarget({ mode: 'change', index }), [])
@@ -270,11 +266,9 @@ export default function App() {
 
   const handleAutoArrange = useCallback(() => autoArrange(cableConnectorsList), [autoArrange, cableConnectorsList])
 
-  const focusedConnectorIndex = isCableMode
-    ? (typeof selectedCablePin === 'object' && selectedCablePin != null
-      ? selectedCablePin.connectorIndex
-      : selectedConnectorIndex)
-    : null
+  const focusedConnectorIndex = typeof selectedCablePin === 'object' && selectedCablePin != null
+    ? selectedCablePin.connectorIndex
+    : selectedConnectorIndex
 
   const harnessSnapshot = useMemo(() => ({
     assemblyName,
@@ -296,88 +290,57 @@ export default function App() {
     ? harnessSnapshot.connectors[focusedConnectorIndex]?.designator
     : null
 
-  const projectGetPinState = useCallback(
-    (pinNumber) => getPinStateAt(projectViewIndex, pinNumber),
-    [getPinStateAt, projectViewIndex]
-  )
-  const projectGetLinkInfo = useCallback(
-    (pinNumber) => getLinkedPin(projectViewIndex, pinNumber),
-    [getLinkedPin, projectViewIndex]
-  )
-
   return (
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">LoomCraft</h1>
         <p className="app-subtitle">
-          {isCableMode ? 'Build a cable assembly — add connectors, click a pin, then click its match to link them' : 'Click a pin to edit its label and wire color'}
+          {isRender
+            ? 'Finished harness — every connector drawing and every wire, read-only'
+            : 'Build a cable assembly — add connectors, click a pin, then click its match to link them'}
         </p>
         <div className="app-toolbar">
           <div className="mode-toggle-wrap" role="tablist" aria-label="View mode">
             <button
               type="button"
               role="tab"
-              aria-selected={!isCableMode}
-              aria-pressed={!isCableMode}
-              className={`mode-toggle-btn ${!isCableMode ? 'mode-toggle-active' : ''}`}
-              onClick={() => { setMode('single'); setSelectedCablePin(null); setLinkingFrom(null) }}
+              aria-selected={isAssembly}
+              aria-pressed={isAssembly}
+              className={`mode-toggle-btn ${isAssembly ? 'mode-toggle-active' : ''}`}
+              onClick={goAssembly}
             >
-              Project
+              Assembly
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={isCableMode}
-              aria-pressed={isCableMode}
-              className={`mode-toggle-btn ${isCableMode ? 'mode-toggle-active' : ''}`}
-              onClick={() => { setMode('cable'); setSelectedPinNumber(null) }}
+              aria-selected={isRender}
+              aria-pressed={isRender}
+              className={`mode-toggle-btn ${isRender ? 'mode-toggle-active' : ''}`}
+              onClick={goRender}
             >
-              Assembly
+              Render
             </button>
           </div>
 
           <div className="toolbar-right-group">
-            {isCableMode ? (
-              <div className="assembly-name-wrap">
-                <label htmlFor="assembly-name">Assembly</label>
-                <input
-                  id="assembly-name"
-                  type="text"
-                  className="assembly-name-input"
-                  placeholder="Untitled assembly"
-                  value={assemblyName}
-                  onChange={(e) => setAssemblyName(e.target.value)}
-                />
-              </div>
-            ) : (
-              <div className="connector-select-wrap">
-                <label htmlFor="project-connector-switch">Viewing</label>
-                {cableConnectorsList.length > 1 && (
-                  <select
-                    id="project-connector-switch"
-                    className="connector-select"
-                    value={projectViewIndex}
-                    onChange={(e) => { setProjectViewIndex(Number(e.target.value)); setSelectedPinNumber(null) }}
-                  >
-                    {cableConnectorsList.map((c, i) => (
-                      <option key={i} value={i}>C{i + 1} — {connectorLabelAt(i)}</option>
-                    ))}
-                  </select>
-                )}
-                <button
-                  type="button"
-                  className="btn-change-project-connector"
-                  onClick={() => openChangePicker(projectViewIndex)}
-                  title="Change connector type"
-                >
-                  {projectConnector ? connectorLabelAt(projectViewIndex) : 'Unknown type'} · Change…
-                </button>
-              </div>
-            )}
+            <div className="assembly-name-wrap">
+              <label htmlFor="assembly-name">Assembly</label>
+              <input
+                id="assembly-name"
+                type="text"
+                className="assembly-name-input"
+                placeholder="Untitled assembly"
+                value={assemblyName}
+                onChange={(e) => setAssemblyName(e.target.value)}
+              />
+            </div>
 
-            <button type="button" className="btn-reset-all" onClick={isCableMode ? handleResetAllCable : () => resetAllPinsAt(projectViewIndex)}>
-              Reset all pins
-            </button>
+            {isAssembly && (
+              <button type="button" className="btn-reset-all" onClick={handleResetAllCable}>
+                Reset all pins
+              </button>
+            )}
           </div>
 
           <div className="save-load-wrap">
@@ -490,7 +453,7 @@ export default function App() {
         )}
       </header>
 
-      {isCableMode && linkingFrom && (
+      {isAssembly && linkingFrom && (
         <div className="linking-banner" role="status">
           <span className="linking-banner-dot" aria-hidden />
           <span>Linking mode active — click a target pin on another connector, or press Esc to cancel.</span>
@@ -500,7 +463,7 @@ export default function App() {
       )}
 
       <main className="app-main">
-        {isCableMode && (
+        {isAssembly && (
           <ConnectorLibrarySidebar
             connectors={cableConnectorsList}
             groups={assemblyGroups}
@@ -521,48 +484,45 @@ export default function App() {
         )}
 
         <div className="app-workspace">
-        <div className="app-canvas">
+        <div className={`app-canvas${isRender ? ' app-canvas-render' : ''}`}>
           {!isHydrated ? (
             <div className="app-loading" role="status" aria-live="polite">
-              <p>Loading connector…</p>
+              <p>Loading assembly…</p>
             </div>
-          ) : isCableMode ? (
-            cableConnectorsList.some(Boolean) ? (
-              <CableAssemblyView
-                connectors={cableConnectorsList}
-                getPinStateAt={getPinStateAt}
-                pinLinks={pinLinks}
-                selectedPin={selectedCablePin}
-                selectedConnectorIndex={focusedConnectorIndex}
-                onSelectConnector={setSelectedConnectorIndex}
-                onPinClick={handleCablePinClick}
-                onLinkPins={handleLinkPins}
-                linkingFrom={linkingFrom}
-                onRequestChangeType={openChangePicker}
-                onRequestRemove={removeConnector}
-                positions={positions}
-                onMoveConnector={setConnectorPosition}
-                getInstanceNameAt={getInstanceNameAt}
-                getGroupIdAt={getGroupIdAt}
-                groups={assemblyGroups}
-              />
-            ) : (
-              <div className="app-empty" role="status">
-                <p>No connectors in this assembly. Add one to get started.</p>
-              </div>
-            )
-          ) : (
-            <ConnectorView
-              connector={projectConnector}
-              getPinState={projectGetPinState}
-              selectedPinNumber={selectedPinNumber}
-              onSelectPin={setSelectedPinNumber}
-              getLinkInfo={projectGetLinkInfo}
-              getConnectorRef={connectorRefAt}
+          ) : isRender ? (
+            <HarnessRenderView
+              connectors={cableConnectorsList}
+              getPinStateAt={getPinStateAt}
+              pinLinks={pinLinks}
+              getInstanceNameAt={getInstanceNameAt}
+              getLinkedPin={getLinkedPin}
             />
+          ) : cableConnectorsList.some(Boolean) ? (
+            <CableAssemblyView
+              connectors={cableConnectorsList}
+              getPinStateAt={getPinStateAt}
+              pinLinks={pinLinks}
+              selectedPin={selectedCablePin}
+              selectedConnectorIndex={focusedConnectorIndex}
+              onSelectConnector={setSelectedConnectorIndex}
+              onPinClick={handleCablePinClick}
+              onLinkPins={handleLinkPins}
+              linkingFrom={linkingFrom}
+              onRequestChangeType={openChangePicker}
+              onRequestRemove={removeConnector}
+              positions={positions}
+              onMoveConnector={setConnectorPosition}
+              getInstanceNameAt={getInstanceNameAt}
+              getGroupIdAt={getGroupIdAt}
+              groups={assemblyGroups}
+            />
+          ) : (
+            <div className="app-empty" role="status">
+              <p>No connectors in this assembly. Add one to get started.</p>
+            </div>
           )}
         </div>
-        {isCableMode && (
+        {isAssembly && (
           <AssemblyTextEditor
             snapshot={harnessSnapshot}
             selectedDesignator={focusedDesignator}
@@ -572,9 +532,9 @@ export default function App() {
         )}
         </div>
 
-        {selectedPin != null && (
+        {isAssembly && selectedPin != null && (
           <PinSidePanel
-            pinNumber={typeof selectedPin === 'object' ? selectedPin.pinNumber : selectedPin}
+            pinNumber={selectedPin.pinNumber}
             pinState={selectedPinState}
             onUpdatePin={handleUpdateSelectedPin}
             onResetPin={handleResetSelectedPin}
