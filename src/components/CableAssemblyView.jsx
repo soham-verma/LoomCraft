@@ -314,8 +314,9 @@ function CableAssemblyViewImpl({
       const start = pinWorldPos(ci, pn, ciIsLeft ? 'right' : 'left')
       const end = pinWorldPos(cj, pn2, ciIsLeft ? 'left' : 'right')
       if (!start || !end) return
-      const color = getPinStateAt(ci, pn)?.color ?? '#6c757d'
-      paths.push({ start, end, color, key: canon })
+      const st = getPinStateAt(ci, pn)
+      const color = st?.color ?? '#6c757d'
+      paths.push({ start, end, color, stripe: st?.stripe || null, key: canon })
     })
     return paths
   }, [layout, pinLinks, connectors, pinWorldPos, getPinStateAt])
@@ -885,17 +886,15 @@ function CableAssemblyViewImpl({
             height={layout.totalHeight}
             viewBox={`0 0 ${layout.totalWidth} ${layout.totalHeight}`}
           >
-            {linkPaths.map(({ start, end, color, key }) => (
-              <path
-                key={key}
-                className="cable-link-path"
-                d={`M ${start.x} ${start.y} C ${start.x + 50} ${start.y}, ${end.x - 50} ${end.y}, ${end.x} ${end.y}`}
-                fill="none"
-                stroke={color}
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-            ))}
+            {linkPaths.map(({ start, end, color, stripe, key }) => {
+              const d = `M ${start.x} ${start.y} C ${start.x + 50} ${start.y}, ${end.x - 50} ${end.y}, ${end.x} ${end.y}`
+              return (
+                <g key={key}>
+                  <path className="cable-link-path" d={d} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" />
+                  {stripe && <path d={d} fill="none" stroke={stripe} strokeWidth="3" strokeDasharray="6 6" pointerEvents="none" />}
+                </g>
+              )
+            })}
           </svg>
 
           {connectors.map((connector, i) => {
@@ -1029,7 +1028,7 @@ function CableAssemblyViewImpl({
                         onKeyDown={(e) => handlePinKey(e, i, pinNumber, isBlockedDuringLinking)}
                         role="button"
                         tabIndex={isBlockedDuringLinking ? -1 : 0}
-                        aria-label={`${displayName}, Pin ${pinNumber}: ${label}`}
+                        aria-label={`${displayName}, Pin ${pinNumber}: ${label}${state?.colorName ? `, ${state.colorName}` : ''}${state?.gauge ? `, ${state.gauge}` : ''}`}
                         aria-pressed={isSelected}
                         aria-disabled={isBlockedDuringLinking}
                       >
@@ -1042,6 +1041,12 @@ function CableAssemblyViewImpl({
                           {label}
                           {linked && <span className="pin-row-linked-tag"> → {shortConnectorRef(connectors[linked.connectorIndex], getInstanceNameAt?.(linked.connectorIndex), linked.connectorIndex)}:{linked.pinNumber}</span>}
                         </span>
+                        {(state?.gauge || state?.stripe || state?.colorName) && (
+                          <span className="pin-row-wire" title={[state?.colorName, state?.gauge].filter(Boolean).join(' · ')}>
+                            <span className="pin-row-swatch" style={{ '--wire': color, '--stripe': state?.stripe || color }} aria-hidden="true" />
+                            {state?.gauge && <span className="pin-row-gauge">{state.gauge.replace(/\s*AWG$/i, '')}<small>AWG</small></span>}
+                          </span>
+                        )}
                         <span
                           className="pin-row-dot pin-row-dot-right"
                           style={linked && linked.connectorIndex >= i ? { background: color, borderColor: color } : undefined}

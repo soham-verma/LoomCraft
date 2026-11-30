@@ -15,6 +15,7 @@ function loadPersistedView() {
   try {
     const raw = localStorage.getItem(VIEW_STORAGE_KEY)
     if (raw === 'render') return 'render'
+    if (raw === 'split') return 'split'
     // Legacy Project / Single Connector / cable tab names all map to Assembly.
     if (raw === 'assembly' || raw === 'cable' || raw === 'project' || raw === 'single') return 'assembly'
     return 'assembly'
@@ -91,8 +92,10 @@ export default function App() {
   const [selectedConnectorIndices, setSelectedConnectorIndices] = useState([])
   const fileInputRef = React.useRef(null)
 
-  const isAssembly = mode === 'assembly'
+  const isSplit = mode === 'split'
   const isRender = mode === 'render'
+  /** Editing chrome (sidebar, YAML, pin panel) shows in Assembly and Split. */
+  const isAssembly = mode === 'assembly' || isSplit
   const selectedPin = isAssembly ? selectedCablePin : null
 
   useEffect(() => {
@@ -144,6 +147,10 @@ export default function App() {
 
   const goAssembly = useCallback(() => {
     setMode('assembly')
+  }, [])
+
+  const goSplit = useCallback(() => {
+    setMode('split')
   }, [])
 
   const goRender = useCallback(() => {
@@ -309,19 +316,31 @@ export default function App() {
         <p className="app-subtitle">
           {isRender
             ? 'Finished harness — every connector drawing and every wire, read-only'
-            : 'Build a cable assembly — add connectors, click a pin, then click its match to link them'}
+            : isSplit
+              ? 'Edit on the left, see the finished harness update on the right'
+              : 'Build a cable assembly — add connectors, click a pin, then click its match to link them'}
         </p>
         <div className="app-toolbar">
           <div className="mode-toggle-wrap" role="tablist" aria-label="View mode">
             <button
               type="button"
               role="tab"
-              aria-selected={isAssembly}
-              aria-pressed={isAssembly}
-              className={`mode-toggle-btn ${isAssembly ? 'mode-toggle-active' : ''}`}
+              aria-selected={mode === 'assembly'}
+              aria-pressed={mode === 'assembly'}
+              className={`mode-toggle-btn ${mode === 'assembly' ? 'mode-toggle-active' : ''}`}
               onClick={goAssembly}
             >
               Assembly
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isSplit}
+              aria-pressed={isSplit}
+              className={`mode-toggle-btn ${isSplit ? 'mode-toggle-active' : ''}`}
+              onClick={goSplit}
+            >
+              Split
             </button>
             <button
               type="button"
@@ -509,7 +528,7 @@ export default function App() {
         )}
 
         <div className="app-workspace">
-        <div className={`app-canvas${isRender ? ' app-canvas-render' : ''}`}>
+        <div className={`app-canvas${isRender ? ' app-canvas-render' : ''}${isSplit ? ' app-canvas-split' : ''}`}>
           {!isHydrated ? (
             <div className="app-loading" role="status" aria-live="polite">
               <p>Loading assembly…</p>
@@ -522,42 +541,60 @@ export default function App() {
               getInstanceNameAt={getInstanceNameAt}
               getLinkedPin={getLinkedPin}
             />
-          ) : cableConnectorsList.some(Boolean) ? (
-            <CableAssemblyView
-              connectors={cableConnectorsList}
-              getPinStateAt={getPinStateAt}
-              pinLinks={pinLinks}
-              selectedPin={selectedCablePin}
-              selectedConnectorIndex={selectedConnectorIndex}
-              selectedIndices={selectedConnectorIndices}
-              onSelectConnector={setSelectedConnectorIndex}
-              onPinClick={handleCablePinClick}
-              onLinkPins={handleLinkPins}
-              linkingFrom={linkingFrom}
-              onRequestChangeType={openChangePicker}
-              onRequestRemove={removeConnector}
-              onRequestRemoveMany={removeConnectors}
-              onRequestAddConnector={openAddPicker}
-              onRequestRename={setConnectorName}
-              onRequestDuplicate={duplicateConnectors}
-              onRequestCopy={copyConnectors}
-              onRequestPaste={pasteConnectors}
-              onRequestAssignGroup={assignConnectorsToGroup}
-              onRequestAddGroup={addAssemblyGroup}
-              onRequestAutoArrange={handleAutoArrange}
-              onRequestClearLinks={clearLinksOnConnectors}
-              clipboardHasItems={clipboardHasItems}
-              onSelectionChange={setSelectedConnectorIndices}
-              positions={positions}
-              onMoveConnector={setConnectorPosition}
-              getInstanceNameAt={getInstanceNameAt}
-              getGroupIdAt={getGroupIdAt}
-              groups={assemblyGroups}
-            />
           ) : (
-            <div className="app-empty" role="status">
-              <p>No connectors in this assembly. Add one to get started.</p>
-            </div>
+            <>
+              <div className="app-split-pane">
+                {cableConnectorsList.some(Boolean) ? (
+                  <CableAssemblyView
+                    connectors={cableConnectorsList}
+                    getPinStateAt={getPinStateAt}
+                    pinLinks={pinLinks}
+                    selectedPin={selectedCablePin}
+                    selectedConnectorIndex={selectedConnectorIndex}
+                    selectedIndices={selectedConnectorIndices}
+                    onSelectConnector={setSelectedConnectorIndex}
+                    onPinClick={handleCablePinClick}
+                    onLinkPins={handleLinkPins}
+                    linkingFrom={linkingFrom}
+                    onRequestChangeType={openChangePicker}
+                    onRequestRemove={removeConnector}
+                    onRequestRemoveMany={removeConnectors}
+                    onRequestAddConnector={openAddPicker}
+                    onRequestRename={setConnectorName}
+                    onRequestDuplicate={duplicateConnectors}
+                    onRequestCopy={copyConnectors}
+                    onRequestPaste={pasteConnectors}
+                    onRequestAssignGroup={assignConnectorsToGroup}
+                    onRequestAddGroup={addAssemblyGroup}
+                    onRequestAutoArrange={handleAutoArrange}
+                    onRequestClearLinks={clearLinksOnConnectors}
+                    clipboardHasItems={clipboardHasItems}
+                    onSelectionChange={setSelectedConnectorIndices}
+                    positions={positions}
+                    onMoveConnector={setConnectorPosition}
+                    getInstanceNameAt={getInstanceNameAt}
+                    getGroupIdAt={getGroupIdAt}
+                    groups={assemblyGroups}
+                  />
+                ) : (
+                  <div className="app-empty" role="status">
+                    <p>No connectors in this assembly. Add one to get started.</p>
+                  </div>
+                )}
+              </div>
+              {isSplit && (
+                <div className="app-split-pane app-split-pane-render">
+                  <HarnessRenderView
+                    connectors={cableConnectorsList}
+                    getPinStateAt={getPinStateAt}
+                    pinLinks={pinLinks}
+                    getInstanceNameAt={getInstanceNameAt}
+                    getLinkedPin={getLinkedPin}
+                    focusPin={selectedCablePin}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
         {isAssembly && (

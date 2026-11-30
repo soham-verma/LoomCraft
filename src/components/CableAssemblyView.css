@@ -1,7 +1,7 @@
 .cable-assembly-view {
   position: relative;
   padding: 0;
-  background: linear-gradient(145deg, var(--bg-dark) 0%, #151d28 100%);
+  background: linear-gradient(145deg, var(--bg-dark) 0%, #130e21 100%);
   border-radius: 12px;
   border: 1px solid var(--border);
   overflow: hidden;
@@ -33,7 +33,7 @@
 .cable-marquee {
   position: absolute;
   border: 1px solid var(--accent);
-  background: rgba(88, 166, 255, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   pointer-events: none;
   z-index: 20;
   border-radius: 2px;
@@ -81,8 +81,8 @@
 
 .connector-card-multi {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(88, 166, 255, 0.28), 0 8px 24px rgba(0, 0, 0, 0.4);
-  background: linear-gradient(180deg, rgba(88, 166, 255, 0.08) 0%, var(--bg-panel) 48px);
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(var(--accent-rgb), 0.28), 0 8px 24px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.08) 0%, var(--bg-panel) 48px);
 }
 
 .connector-card-unknown {
@@ -138,7 +138,7 @@
 }
 
 .connector-card-type-btn:hover {
-  background: rgba(88, 166, 255, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   color: var(--accent);
 }
 
@@ -157,8 +157,8 @@
 
 .assembly-group-frame {
   position: absolute;
-  border: 1px dashed rgba(88, 166, 255, 0.35);
-  background: rgba(88, 166, 255, 0.05);
+  border: 1px dashed rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.05);
   border-radius: 14px;
   pointer-events: none;
   z-index: 0;
@@ -222,11 +222,11 @@
 }
 
 .pin-row:hover {
-  background: rgba(88, 166, 255, 0.08);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 
 .pin-row:focus-visible {
-  background: rgba(88, 166, 255, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .pin-row:last-child {
@@ -274,19 +274,19 @@
 }
 
 .pin-row-selected {
-  background: rgba(88, 166, 255, 0.16);
+  background: rgba(var(--accent-rgb), 0.16);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .pin-row-source {
-  background: rgba(88, 166, 255, 0.22);
+  background: rgba(var(--accent-rgb), 0.22);
   box-shadow: inset 3px 0 0 var(--accent);
   animation: pulseSource 1.1s ease-in-out infinite;
 }
 
 @keyframes pulseSource {
-  0%, 100% { background: rgba(88, 166, 255, 0.16); }
-  50% { background: rgba(88, 166, 255, 0.34); }
+  0%, 100% { background: rgba(var(--accent-rgb), 0.16); }
+  50% { background: rgba(var(--accent-rgb), 0.34); }
 }
 
 .pin-row-target {
@@ -393,7 +393,7 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-dasharray: 7 5;
-  filter: drop-shadow(0 0 3px rgba(88, 166, 255, 0.55));
+  filter: drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55));
 }
 
 .cable-drag-link-node,
@@ -438,4 +438,32 @@
   .cable-viewport {
     height: 460px;
   }
+}
+
+.pin-row-wire {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pin-row-swatch {
+  width: 14px;
+  height: 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(90deg, var(--wire) 0 50%, var(--stripe) 50% 100%);
+}
+
+.pin-row-gauge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-row-gauge small {
+  font-size: 0.55rem;
+  font-weight: 600;
+  margin-left: 1px;
 }

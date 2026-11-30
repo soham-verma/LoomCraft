@@ -89,7 +89,7 @@
 .pin-side-panel-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.2);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.2);
 }
 
 .pin-side-panel-presets {
@@ -217,7 +217,7 @@
 
 .pin-link-active {
   padding: 10px 12px;
-  background: rgba(88, 166, 255, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   border: 1px dashed var(--accent);
   border-radius: 8px;
 }
@@ -246,7 +246,7 @@
 .pin-btn:focus-visible,
 .pin-btn-unlink:focus-visible,
 .pin-side-panel-close:focus-visible {
-  outline: 2px solid var(--accent, #58a6ff);
+  outline: 2px solid var(--accent, var(--accent));
   outline-offset: 2px;
 }
 
@@ -259,4 +259,17 @@
     border-top: 1px solid var(--border);
     max-height: 60vh;
   }
+}
+
+.pin-side-panel-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.pin-wire-swatch {
+  width: 36px;
+  height: 14px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: linear-gradient(90deg, var(--wire) 0 55%, var(--stripe) 55% 100%);
 }

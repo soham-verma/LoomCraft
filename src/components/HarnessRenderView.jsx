@@ -30,6 +30,17 @@ function uniqueWires(pinLinks, connectorCount) {
   return wires
 }
 
+function wireStripe(a, b) {
+  const ca = a?.color
+  if (ca && ca !== UNASSIGNED) return a?.stripe || null
+  return b?.stripe || a?.stripe || null
+}
+
+function wireInfo(a, b) {
+  const src = a?.color && a.color !== UNASSIGNED ? a : b
+  return [src?.colorName, src?.gauge || a?.gauge || b?.gauge].filter(Boolean).join(' · ')
+}
+
 function wireColor(a, b) {
   const ca = a?.color
   const cb = b?.color
@@ -58,18 +69,73 @@ function wirePath(start, end, bundle) {
   return `M ${start.x} ${start.y} C ${start.x + bump} ${start.y + dir * k}, ${end.x + bump} ${end.y - dir * k}, ${end.x} ${end.y}`
 }
 
+function wireSwatchStyle(state) {
+  const color = state?.color ?? UNASSIGNED
+  return { '--wire': color, '--stripe': state?.stripe || color }
+}
+
+function PinDetailsCard({ selected, linked, connectors, getPinStateAt, getInstanceNameAt, onSelect, onClose }) {
+  const conn = connectors[selected.ci]
+  if (!conn) return null
+  const state = getPinStateAt(selected.ci, selected.pn)
+  const name = displayConnectorName(conn, getInstanceNameAt?.(selected.ci), selected.ci)
+  const isSocket = Array.isArray(conn.socketPins) && conn.socketPins.includes(selected.pn)
+  const contact = Array.isArray(conn.socketPins) ? (isSocket ? 'Socket' : 'Pin') : null
+  const linkedConn = linked ? connectors[linked.connectorIndex] : null
+  const linkedState = linked ? getPinStateAt(linked.connectorIndex, linked.pinNumber) : null
+  const linkedName = linkedConn ? displayConnectorName(linkedConn, getInstanceNameAt?.(linked.connectorIndex), linked.connectorIndex) : ''
+  const colorText = state?.colorName || (state?.color && state.color !== UNASSIGNED ? state.color : 'Unassigned')
+
+  return (
+    <aside className="harness-pin-card" aria-live="polite" onMouseDown={(e) => e.stopPropagation()}>
+      <header className="harness-pin-card-head">
+        <span className="harness-pin-card-ref">C{selected.ci + 1} · {name} — Pin {selected.pn}</span>
+        <button type="button" className="harness-pin-card-close" onClick={onClose} aria-label="Close pin details">×</button>
+      </header>
+      <div className="harness-pin-card-label">{state?.label ?? `Pin ${selected.pn}`}</div>
+      <dl className="harness-pin-card-grid">
+        <dt>Wire</dt>
+        <dd>
+          <span className="harness-pin-card-swatch" style={wireSwatchStyle(state)} aria-hidden="true" />
+          {colorText}
+        </dd>
+        <dt>Gauge</dt>
+        <dd>{state?.gauge || '—'}</dd>
+        {contact && (<><dt>Contact</dt><dd>{contact}</dd></>)}
+        <dt>Connects to</dt>
+        <dd>
+          {linked && linkedConn ? (
+            <button type="button" className="harness-pin-card-link" onClick={() => onSelect(linked.connectorIndex, linked.pinNumber)}>
+              C{linked.connectorIndex + 1} · {linkedName} pin {linked.pinNumber}
+              {linkedState?.label ? ` (${linkedState.label})` : ''}
+            </button>
+          ) : (
+            'Not connected'
+          )}
+        </dd>
+      </dl>
+    </aside>
+  )
+}
+
 function HarnessRenderViewImpl({
   connectors,
   getPinStateAt,
   pinLinks,
   getInstanceNameAt,
   getLinkedPin,
+  /** In split view: the pin selected in the editor, mirrored here. */
+  focusPin = null,
 }) {
   const viewportRef = useRef(null)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const draggingRef = useRef(false)
   const lastPosRef = useRef({ x: 0, y: 0 })
+  /** Pixels moved since mousedown — a pan, not a click, once past a few px. */
+  const dragDistRef = useRef(0)
+  /** Pin whose details card is open: { ci, pn } */
+  const [selected, setSelected] = useState(null)
   const zoomRef = useRef(zoom)
   const panRef = useRef(pan)
   zoomRef.current = zoom
@@ -94,6 +160,8 @@ function HarnessRenderViewImpl({
         start,
         end,
         color: wireColor(getPinStateAt(w.ci, w.pn), getPinStateAt(w.cj, w.pn2)),
+        stripe: wireStripe(getPinStateAt(w.ci, w.pn), getPinStateAt(w.cj, w.pn2)),
+        info: wireInfo(getPinStateAt(w.ci, w.pn), getPinStateAt(w.cj, w.pn2)),
         bundle: i,
       }
     }).filter(Boolean)
@@ -157,6 +225,7 @@ function HarnessRenderViewImpl({
   const handleMouseDown = useCallback((e) => {
     if (e.button !== 0) return
     draggingRef.current = true
+    dragDistRef.current = 0
     lastPosRef.current = { x: e.clientX, y: e.clientY }
     if (viewportRef.current) viewportRef.current.style.cursor = 'grabbing'
   }, [])
@@ -167,6 +236,7 @@ function HarnessRenderViewImpl({
       const dx = e.clientX - lastPosRef.current.x
       const dy = e.clientY - lastPosRef.current.y
       lastPosRef.current = { x: e.clientX, y: e.clientY }
+      dragDistRef.current += Math.abs(dx) + Math.abs(dy)
       setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
     }
     const handleUp = () => {
@@ -180,6 +250,48 @@ function HarnessRenderViewImpl({
       window.removeEventListener('mouseup', handleUp)
     }
   }, [])
+
+  const selectPin = useCallback((ci, pn) => {
+    if (dragDistRef.current > 4) return
+    setSelected((prev) => (prev && prev.ci === ci && prev.pn === pn ? null : { ci, pn }))
+  }, [])
+
+  const handleViewportClick = useCallback((e) => {
+    if (dragDistRef.current > 4) return
+    if (e.target.closest?.('.pin-group')) return
+    setSelected(null)
+  }, [])
+
+  useEffect(() => {
+    if (focusPin) setSelected({ ci: focusPin.connectorIndex, pn: focusPin.pinNumber })
+  }, [focusPin?.connectorIndex, focusPin?.pinNumber])
+
+  // Drop the selection if its connector or pin no longer exists.
+  useEffect(() => {
+    if (!selected) return
+    const conn = connectors[selected.ci]
+    if (!conn || selected.pn > (conn.totalPins ?? 0)) setSelected(null)
+  }, [connectors, selected])
+
+  useEffect(() => {
+    if (!selected) return
+    const onKey = (e) => { if (e.key === 'Escape') setSelected(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected])
+
+  const linkedOfSelected = selected ? getLinkedPin?.(selected.ci, selected.pn) ?? null : null
+
+  const selectedWireKey = useMemo(() => {
+    if (!selected || !linkedOfSelected) return null
+    return [`${selected.ci}:${selected.pn}`, `${linkedOfSelected.connectorIndex}:${linkedOfSelected.pinNumber}`].sort().join('|')
+  }, [selected, linkedOfSelected])
+
+  const highlightedPinFor = (ci) => {
+    if (selected?.ci === ci) return selected.pn
+    if (linkedOfSelected?.connectorIndex === ci) return linkedOfSelected.pinNumber
+    return null
+  }
 
   const zoomIn = () => setZoom((z) => clamp(z * 1.2, MIN_ZOOM, MAX_ZOOM))
   const zoomOut = () => setZoom((z) => clamp(z / 1.2, MIN_ZOOM, MAX_ZOOM))
@@ -206,8 +318,9 @@ function HarnessRenderViewImpl({
         className="harness-render-viewport"
         ref={viewportRef}
         onMouseDown={handleMouseDown}
-        role="img"
-        aria-label="Harness drawing of all connectors and wiring"
+        onClick={handleViewportClick}
+        role="region"
+        aria-label="Harness drawing of all connectors and wiring — click a pin for details"
       >
         <div
           className="harness-render-world"
@@ -225,17 +338,19 @@ function HarnessRenderViewImpl({
           >
             <ConnectorDrawingDefs prefix="hr" />
             <g className="harness-render-wires">
-              {wires.map((w) => (
-                <path
-                  key={w.key}
-                  className="harness-render-wire"
-                  d={wirePath(w.start, w.end, w.bundle)}
-                  fill="none"
-                  stroke={w.color}
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                />
-              ))}
+              {wires.map((w) => {
+                const d = wirePath(w.start, w.end, w.bundle)
+                return (
+                  <g
+                    key={w.key}
+                    className={selectedWireKey ? (w.key === selectedWireKey ? 'harness-render-wire-active' : 'harness-render-wire-dim') : undefined}
+                  >
+                    {w.info && <title>{w.info}</title>}
+                    <path className="harness-render-wire" d={d} fill="none" stroke={w.color} strokeWidth="2.6" strokeLinecap="round" />
+                    {w.stripe && <path className="harness-render-wire" d={d} fill="none" stroke={w.stripe} strokeWidth="2.6" strokeDasharray="5 5" pointerEvents="none" />}
+                  </g>
+                )
+              })}
             </g>
             {layout.cells.map((cell) => {
               if (!cell.connector) {
@@ -269,7 +384,9 @@ function HarnessRenderViewImpl({
                     connector={cell.connector}
                     getPinState={(pinNumber) => getPinStateAt(cell.index, pinNumber)}
                     getLinkInfo={(pinNumber) => getLinkedPin?.(cell.index, pinNumber)}
-                    interactive={false}
+                    interactive
+                    selectedPinNumber={highlightedPinFor(cell.index)}
+                    onSelectPin={(pinNumber) => selectPin(cell.index, pinNumber)}
                     prefix="hr"
                     originX={cell.originX}
                     originY={cell.originY}
@@ -288,6 +405,18 @@ function HarnessRenderViewImpl({
           </svg>
         </div>
       </div>
+
+      {selected && (
+        <PinDetailsCard
+          selected={selected}
+          linked={linkedOfSelected}
+          connectors={connectors}
+          getPinStateAt={getPinStateAt}
+          getInstanceNameAt={getInstanceNameAt}
+          onSelect={(ci, pn) => setSelected({ ci, pn })}
+          onClose={() => setSelected(null)}
+        />
+      )}
 
       <div className="harness-render-zoom">
         <button type="button" onClick={zoomOut} aria-label="Zoom out">−</button>

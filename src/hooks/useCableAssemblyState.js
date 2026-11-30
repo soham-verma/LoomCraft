@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useConnectorState } from './useConnectorState'
 import { DB25_HYP_SEED_CONFIG } from '../connectors/config'
-import { getConnectorType, getCustomConnectors } from '../connectors/registry'
+import { getConnectorType, getCustomConnectors, getPinDefault, mergeStoredPin } from '../connectors/registry'
 import { computeAutoLayout, computeGroupedLayout } from '../connectors/autoLayout'
 
 const CABLE_STORAGE_KEY = 'connector-cable-assembly'
@@ -67,8 +67,7 @@ function getDefaultPinOverrides(connector) {
   return Object.fromEntries(
     Array.from({ length: connector.totalPins }, (_, i) => {
       const pinNumber = i + 1
-      const label = connector.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
-      return [pinNumber, { label, color: '#6c757d', presetId: 'unassigned' }]
+      return [pinNumber, getPinDefault(connector, pinNumber)]
     })
   )
 }
@@ -314,11 +313,9 @@ export function useCableAssemblyState() {
       if (connectorIndex === 0) return baseGetPinState(pinNumber)
       const c = cableConnectors[connectorIndex - 1]
       if (!c) return { label: `Pin ${pinNumber}`, color: '#6c757d', presetId: 'unassigned' }
+      const def = getPinDefault(getConnectorType(c.connectorTypeId), pinNumber)
       const override = c.pinOverrides[pinNumber]
-      if (override) return override
-      const conn = getConnectorType(c.connectorTypeId)
-      const label = conn?.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
-      return { label, color: '#6c757d', presetId: 'unassigned' }
+      return override ? mergeStoredPin(def, override) : def
     },
     [baseGetPinState, cableConnectors, customConnectors]
   )
@@ -335,7 +332,10 @@ export function useCableAssemblyState() {
           ...target,
           pinOverrides: {
             ...target.pinOverrides,
-            [pinNumber]: { ...target.pinOverrides[pinNumber], ...updates },
+            [pinNumber]: {
+              ...mergeStoredPin(getPinDefault(getConnectorType(target.connectorTypeId), pinNumber), target.pinOverrides[pinNumber]),
+              ...updates,
+            },
           },
         }
         return next
@@ -720,13 +720,12 @@ export function useCableAssemblyState() {
         const c = prev[connectorIndex - 1]
         if (!c) return prev
         const conn = getConnectorType(c.connectorTypeId)
-        const def = conn?.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
         const next = [...prev]
         next[connectorIndex - 1] = {
           ...c,
           pinOverrides: {
             ...c.pinOverrides,
-            [pinNumber]: { label: def, color: '#6c757d', presetId: 'unassigned' },
+            [pinNumber]: getPinDefault(conn, pinNumber),
           },
         }
         return next
@@ -928,15 +927,15 @@ export function useCableAssemblyState() {
 
     const overridesFor = (c, oldIndex) => {
       const overrides = {}
+      const typeConn = getConnectorType(c.typeId)
       for (let i = 1; i <= c.pincount; i++) {
         const raw = c.pinLabels?.[i - 1]
-        const label = raw != null && String(raw).trim() ? String(raw).trim() : `Pin ${i}`
-        const prev = oldIndex != null ? (oldIndex === 0 ? baseGetPinState(i) : cableConnectors[oldIndex - 1]?.pinOverrides?.[i]) : null
-        overrides[i] = {
-          label,
-          color: prev?.color ?? '#6c757d',
-          presetId: prev?.presetId ?? 'unassigned',
-        }
+        const def = getPinDefault(typeConn, i)
+        const label = raw != null && String(raw).trim() ? String(raw).trim() : def.label
+        // Keep the user's wire edits only when the connector keeps its type; a new type gets its own defaults.
+        const prevTypeId = oldIndex == null ? null : oldIndex === 0 ? baseConnectorTypeId : cableConnectors[oldIndex - 1]?.connectorTypeId
+        const prev = prevTypeId === c.typeId ? (oldIndex === 0 ? baseGetPinState(i) : cableConnectors[oldIndex - 1]?.pinOverrides?.[i]) : null
+        overrides[i] = { ...mergeStoredPin(def, prev), label }
       }
       return overrides
     }

@@ -3,6 +3,7 @@ import { COLOR_PRESETS } from '../connectors/config'
 import './PinSidePanel.css'
 
 const DEFAULT_COLOR = '#6c757d'
+const GAUGE_OPTIONS = ['32 AWG', '30 AWG', '28 AWG', '26 AWG', '24 AWG', '22 AWG', '20 AWG', '18 AWG', '16 AWG', '14 AWG', '12 AWG', '10 AWG']
 
 function PinSidePanelImpl({
   pinNumber,
@@ -27,10 +28,14 @@ function PinSidePanelImpl({
   const externalLabel = pinState?.label ?? ''
   const externalColor = pinState?.color ?? DEFAULT_COLOR
   const externalPresetId = pinState?.presetId ?? 'unassigned'
+  const externalGauge = pinState?.gauge ?? ''
+  const externalStripe = pinState?.stripe ?? ''
+  const externalColorName = pinState?.colorName ?? ''
 
   const [label, setLabel] = useState(externalLabel)
   const [color, setColor] = useState(externalColor)
   const [presetId, setPresetId] = useState(externalPresetId)
+  const [gauge, setGauge] = useState(externalGauge)
 
   // Sync external -> local only on actual primitive changes or when the selected
   // pin/connector context changes. This prevents in-progress edits from being
@@ -39,13 +44,28 @@ function PinSidePanelImpl({
     setLabel(externalLabel)
     setColor(externalColor)
     setPresetId(externalPresetId)
-  }, [pinNumber, connectorIndex, externalLabel, externalColor, externalPresetId])
+    setGauge(externalGauge)
+  }, [pinNumber, connectorIndex, externalLabel, externalColor, externalPresetId, externalGauge])
+
+  const commitGauge = () => {
+    const trimmed = gauge.trim()
+    if (trimmed !== gauge) setGauge(trimmed)
+    if (trimmed !== externalGauge) onUpdatePin(pinNumber, { gauge: trimmed })
+  }
+
+  const handleStripeToggle = (e) => {
+    onUpdatePin(pinNumber, { stripe: e.target.checked ? '#ffffff' : '', colorName: '' })
+  }
+
+  const handleStripeChange = (e) => {
+    onUpdatePin(pinNumber, { stripe: e.target.value, colorName: '' })
+  }
 
   const applyPreset = (preset) => {
     setPresetId(preset.id)
     setColor(preset.color)
     setLabel(preset.label)
-    onUpdatePin(pinNumber, { color: preset.color, presetId: preset.id, label: preset.label })
+    onUpdatePin(pinNumber, { color: preset.color, presetId: preset.id, label: preset.label, stripe: '', colorName: '' })
   }
 
   const handleLabelBlur = () => {
@@ -67,12 +87,12 @@ function PinSidePanelImpl({
     const value = e.target.value
     setColor(value)
     setPresetId('')
-    onUpdatePin(pinNumber, { color: value, presetId: '' })
+    onUpdatePin(pinNumber, { color: value, presetId: '', colorName: '' })
   }
 
   const handleHexBlur = () => {
     if (color !== externalColor) {
-      onUpdatePin(pinNumber, { color, presetId: presetId || undefined })
+      onUpdatePin(pinNumber, { color, presetId: presetId || undefined, colorName: '' })
     }
   }
 
@@ -83,6 +103,9 @@ function PinSidePanelImpl({
 
   const labelId = useId()
   const colorId = useId()
+  const gaugeId = useId()
+  const gaugeListId = useId()
+  const stripeId = useId()
 
   const pinTitle = useMemo(
     () => (connectorIndex != null
@@ -156,6 +179,51 @@ function PinSidePanelImpl({
               aria-label="Custom color hex value"
             />
           </div>
+        </div>
+
+        <div className="pin-side-panel-field">
+          <label htmlFor={stripeId}>Stripe / tracer</label>
+          <div className="pin-color-row">
+            <input
+              type="checkbox"
+              checked={!!externalStripe}
+              onChange={handleStripeToggle}
+              aria-label="Two-colour wire"
+            />
+            {externalStripe ? (
+              <>
+                <input
+                  id={stripeId}
+                  type="color"
+                  value={externalStripe}
+                  onChange={handleStripeChange}
+                  className="pin-color-picker"
+                />
+                <span className="pin-wire-swatch" style={{ '--wire': color, '--stripe': externalStripe }} aria-hidden="true" />
+              </>
+            ) : (
+              <span className="pin-side-panel-hint">Solid colour</span>
+            )}
+          </div>
+          {externalColorName && <span className="pin-side-panel-hint">Colour code: {externalColorName}</span>}
+        </div>
+
+        <div className="pin-side-panel-field">
+          <label htmlFor={gaugeId}>Wire gauge</label>
+          <input
+            id={gaugeId}
+            type="text"
+            list={gaugeListId}
+            value={gauge}
+            onChange={(e) => setGauge(e.target.value)}
+            onBlur={commitGauge}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+            placeholder="e.g. 28 AWG"
+            className="pin-side-panel-input"
+          />
+          <datalist id={gaugeListId}>
+            {GAUGE_OPTIONS.map((g) => <option key={g} value={g} />)}
+          </datalist>
         </div>
 
         {connectorIndex != null && otherConnectors?.length > 0 && connectorIndices && (

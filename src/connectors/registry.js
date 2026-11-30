@@ -240,6 +240,45 @@ export function getConnectorTypes() {
   return mergeConnectorTypes(customCache)
 }
 
+export const UNASSIGNED_COLOR = '#6c757d'
+
+/**
+ * Default state for one pin: label plus any per-pin wire spec the type ships with
+ * (`defaultPins[n]` → color, stripe, colorName, gauge).
+ */
+export function getPinDefault(connector, pinNumber) {
+  const label = connector?.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
+  const spec = connector?.defaultPins?.[pinNumber]
+  const base = { label, color: UNASSIGNED_COLOR, presetId: 'unassigned' }
+  return spec ? { ...base, ...spec, presetId: '' } : base
+}
+
+/**
+ * Merge a stored pin over its type default. Pins saved before a type gained wire
+ * specs (still grey/unassigned, no gauge or stripe) pick up the default colour code,
+ * and a generic "Pin N" label gives way to the type's named label.
+ */
+export function mergeStoredPin(def, stored) {
+  if (!stored || typeof stored !== 'object') return def
+  const merged = { ...def, ...stored }
+  const untouchedWire =
+    (stored.color == null || stored.color === UNASSIGNED_COLOR) &&
+    (!stored.presetId || stored.presetId === 'unassigned') &&
+    !stored.stripe &&
+    !stored.gauge
+  if (untouchedWire && def.color !== UNASSIGNED_COLOR) {
+    merged.color = def.color
+    merged.presetId = def.presetId
+    if (def.stripe) merged.stripe = def.stripe
+    if (def.gauge) merged.gauge = def.gauge
+    if (def.colorName) merged.colorName = def.colorName
+  }
+  if (typeof stored.label === 'string' && /^Pin \d+$/.test(stored.label.trim()) && def.label !== stored.label) {
+    merged.label = def.label
+  }
+  return merged
+}
+
 export function getConnectorType(id) {
   if (!id) return null
   return CONNECTOR_TYPES[id] ?? customCache.find((c) => c.id === id) ?? null

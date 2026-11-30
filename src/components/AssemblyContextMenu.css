@@ -33,7 +33,7 @@
 .assembly-context-menu-item:hover:not(:disabled),
 .assembly-context-menu-item:focus-visible:not(:disabled),
 .assembly-context-menu-item-open {
-  background: rgba(88, 166, 255, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
   color: var(--accent);
 }
 
@@ -110,10 +110,10 @@
 
 .assembly-context-menu-submit {
   justify-content: center;
-  background: rgba(88, 166, 255, 0.14);
+  background: rgba(var(--accent-rgb), 0.14);
   color: var(--accent);
 }
 
 .assembly-context-menu-submit:hover {
-  background: rgba(88, 166, 255, 0.24);
+  background: rgba(var(--accent-rgb), 0.24);
 }

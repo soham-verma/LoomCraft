@@ -32,6 +32,10 @@ export function pinSpacingFor(connectorType) {
 
 export function pinRadiusFor(connectorType) {
   const spacing = pinSpacingFor(connectorType)
+  // Circular inserts print the pin number inside the contact, so pins need room for two digits.
+  if (connectorType?.layout === 'circular' || connectorType?.shape === 'circular') {
+    return Math.min(9, Math.max(6.5, spacing / 2.4))
+  }
   return Math.min(PIN_RADIUS, Math.max(3.5, spacing / 3.2))
 }
 
@@ -88,7 +92,10 @@ export function getCircularLayout(connectorType) {
     const step = (2 * Math.PI) / count
     const isOuter = ringIndex === rings.length - 1
     // Outer ring: first pin at 12 o'clock. Inner rings: half-step toward 11 o'clock.
-    const start = -Math.PI / 2 - (isOuter ? 0 : step / 2)
+    // ringStart === 'straddle' (e.g. Fischer 11 series 19-pin): every ring starts
+    // half a step counter-clockwise of 12, so pins straddle the keyway.
+    const straddle = connectorType?.ringStart === 'straddle'
+    const start = -Math.PI / 2 - (isOuter && !straddle ? 0 : step / 2)
     for (let j = 0; j < count; j++) {
       const a = start - j * step
       positions.push({

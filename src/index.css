@@ -1,12 +1,13 @@
 :root {
-  --bg-dark: #0f1419;
-  --bg-panel: #1a2332;
-  --bg-pin: #2a3544;
-  --border: #3d4f5f;
-  --text: #e6edf3;
-  --text-muted: #8b9cad;
-  --accent: #58a6ff;
-  --accent-hover: #79b8ff;
+  --bg-dark: #0f0b1a;
+  --bg-panel: #161024;
+  --bg-pin: #1e1639;
+  --border: #2a2242;
+  --text: #e0dde8;
+  --text-muted: #8b85a3;
+  --accent: #9b7bd4;
+  --accent-rgb: 155, 123, 212;
+  --accent-hover: #b39ae0;
   --live: #dc3545;
   --ground: #212529;
   --can-high: #0d6efd;
@@ -39,4 +40,10 @@ button {
 
 input, select, textarea {
   font-family: inherit;
+}
+
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--accent);
 }

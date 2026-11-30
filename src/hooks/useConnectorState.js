@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { DEFAULT_PRESET_ID, COLOR_PRESETS } from '../connectors/config'
 import {
   getConnectorType,
+  getPinDefault,
+  mergeStoredPin,
   getCustomConnectors,
   setCustomConnectorsCache,
   persistCustomConnectors,
@@ -14,24 +15,20 @@ import {
 const STORAGE_KEY = 'connector-pin-tool'
 const PERSIST_DEBOUNCE_MS = 200
 
-const DEFAULT_PRESET = COLOR_PRESETS.find((p) => p.id === DEFAULT_PRESET_ID) || COLOR_PRESETS[0]
-const DEFAULT_COLOR = DEFAULT_PRESET?.color ?? '#6c757d'
 
 /** Build the full default pin map for a connector. Only call when needed (init / reset / load). */
 function getDefaultPinState(connector) {
   return Object.fromEntries(
     Array.from({ length: connector.totalPins }, (_, i) => {
       const pinNumber = i + 1
-      const label = connector.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
-      return [pinNumber, { label, color: DEFAULT_COLOR, presetId: DEFAULT_PRESET_ID }]
+      return [pinNumber, getPinDefault(connector, pinNumber)]
     })
   )
 }
 
 /** Cheap single-pin default — avoids allocating the full pin map per render. */
 function getSinglePinDefault(connector, pinNumber) {
-  const label = connector?.defaultLabels?.[pinNumber] ?? `Pin ${pinNumber}`
-  return { label, color: DEFAULT_COLOR, presetId: DEFAULT_PRESET_ID }
+  return getPinDefault(connector, pinNumber)
 }
 
 function loadStorage() {
@@ -168,7 +165,7 @@ export function useConnectorState() {
       Object.entries(source).forEach(([key, value]) => {
         const num = parseInt(key, 10)
         if (num >= 1 && num <= connector.totalPins && value && typeof value === 'object') {
-          next[num] = { ...base[num], ...value }
+          next[num] = mergeStoredPin(base[num], value)
         }
       })
       setPinOverrides(next)

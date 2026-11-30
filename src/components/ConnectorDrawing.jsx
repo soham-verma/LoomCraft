@@ -13,14 +13,14 @@ export function ConnectorDrawingDefs({ prefix = 'cd' }) {
         </feMerge>
       </filter>
       <linearGradient id={`${prefix}-shell`} x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stopColor="#4a5d6f" />
-        <stop offset="12%" stopColor="#3d4f5f" />
-        <stop offset="100%" stopColor="#242e3a" />
+        <stop offset="0%" stopColor="#5b4d78" />
+        <stop offset="12%" stopColor="#46395f" />
+        <stop offset="100%" stopColor="#251c39" />
       </linearGradient>
       <radialGradient id={`${prefix}-socket`} cx="35%" cy="35%" r="65%">
-        <stop offset="0%" stopColor="#0a0e13" />
-        <stop offset="70%" stopColor="#161d26" />
-        <stop offset="100%" stopColor="#232d38" />
+        <stop offset="0%" stopColor="#0a0812" />
+        <stop offset="70%" stopColor="#17112a" />
+        <stop offset="100%" stopColor="#241b3a" />
       </radialGradient>
       <radialGradient id={`${prefix}-bullet`} cx="35%" cy="30%" r="70%">
         <stop offset="0%" stopColor="#e8c874" />
@@ -36,6 +36,15 @@ export function ConnectorDrawingDefs({ prefix = 'cd' }) {
   )
 }
 
+/** Dark or light text, whichever reads better on a solid pin of `hex`. */
+function textOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? ''))
+  if (!m) return '#fff'
+  const n = parseInt(m[1], 16)
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum > 0.6 ? '#0b0f14' : '#fff'
+}
+
 export function useConnectorDrawingModel(connector) {
   return useMemo(() => {
     if (!connector) return null
@@ -48,6 +57,7 @@ export function useConnectorDrawingModel(connector) {
       shape: connector.shape ?? 'dsub',
       pinR: pinRadiusFor(connector),
       circular: isCircular ? getCircularLayout(connector) : null,
+      socketPins: new Set(Array.isArray(connector.socketPins) ? connector.socketPins : []),
       polarized: !!connector.polarized,
       isBarrel: connector.shape === 'jack35mm' && !!connector.barrel,
     }
@@ -71,6 +81,8 @@ function ConnectorDrawingImpl({
   if (!connector || !model?.bounds) return null
 
   const { positions, bounds, shape, pinR, circular, polarized, isBarrel } = model
+  const socketPins = model.socketPins ?? new Set()
+  const numberInside = !!circular
 
   const jackBands = (() => {
     if (shape !== 'jack35mm' || isBarrel || positions.length < 2) return []
@@ -288,6 +300,9 @@ function ConnectorDrawingImpl({
           const linkedTo = getLinkInfo?.(pinNumber) ?? null
           const socketShape = shape !== 'xtBullet'
           const isPinOneSquare = polarized && pinNumber === 1
+          const isSocketContact = socketPins.has(pinNumber)
+          const stripe = state?.stripe || null
+          const wireInfo = [state?.colorName, state?.gauge].filter(Boolean).join(' · ')
           const socketR = pinR + 3
           const pinProps = interactive
             ? {
@@ -303,9 +318,10 @@ function ConnectorDrawingImpl({
               key={pinNumber}
               className="pin-group"
               transform={`translate(${x}, ${y})`}
-              aria-label={`Pin ${pinNumber}: ${label}${isPinOneSquare ? ' (pin 1, square pad)' : ''}${linkedTo ? `, linked to connector ${linkedTo.connectorIndex + 1} pin ${linkedTo.pinNumber}` : ''}`}
+              aria-label={`Pin ${pinNumber}${isSocketContact ? ' (socket)' : ''}: ${label}${wireInfo ? ` (${wireInfo})` : ''}${isPinOneSquare ? ' (pin 1, square pad)' : ''}${linkedTo ? `, linked to connector ${linkedTo.connectorIndex + 1} pin ${linkedTo.pinNumber}` : ''}`}
               {...pinProps}
             >
+              <title>{`Pin ${pinNumber}: ${label}${wireInfo ? ` — ${wireInfo}` : ''}`}</title>
               <g className="pin-zoom">
                 {socketShape && (
                   isPinOneSquare ? (
@@ -346,11 +362,20 @@ function ConnectorDrawingImpl({
                     className={`pin-circle ${isSelected ? 'pin-selected' : ''}`}
                     cx={0}
                     cy={0}
-                    r={pinR}
-                    fill={color}
-                    stroke={isSelected ? '#fff' : linkedTo ? 'var(--accent)' : 'rgba(0,0,0,0.3)'}
-                    strokeWidth={isSelected ? 3 : linkedTo ? 2 : 1}
+                    r={isSocketContact ? pinR - 1 : pinR}
+                    fill={isSocketContact ? fill('socket') : color}
+                    stroke={isSelected ? '#fff' : isSocketContact ? color : linkedTo ? 'var(--accent)' : 'rgba(0,0,0,0.3)'}
+                    strokeWidth={isSelected ? 3 : isSocketContact ? 2.5 : linkedTo ? 2 : 1}
                     filter={isSelected ? `url(#${prefix}-pin-glow)` : undefined}
+                  />
+                )}
+                {stripe && !isPinOneSquare && (
+                  <path
+                    d={`M 0 ${-(isSocketContact ? pinR - 1 : pinR)} A ${isSocketContact ? pinR - 1 : pinR} ${isSocketContact ? pinR - 1 : pinR} 0 0 1 0 ${isSocketContact ? pinR - 1 : pinR} Z`}
+                    fill={isSocketContact ? 'none' : stripe}
+                    stroke={isSocketContact ? stripe : 'none'}
+                    strokeWidth={isSocketContact ? 2.5 : 0}
+                    pointerEvents="none"
                   />
                 )}
                 {linkedTo && !isSelected && (
@@ -358,11 +383,15 @@ function ConnectorDrawingImpl({
                 )}
               </g>
               <text
-                className="pin-number-label"
+                className={`pin-number-label${numberInside ? ' pin-number-inside' : ''}`}
                 x={0}
-                y={-pinR - 4 - (shape !== 'xtBullet' ? 2 : 0)}
+                y={numberInside ? 0 : -pinR - 4 - (shape !== 'xtBullet' ? 2 : 0)}
                 textAnchor="middle"
-                fill="var(--text-muted)"
+                dominantBaseline={numberInside ? 'central' : undefined}
+                fill={numberInside ? (isSocketContact || stripe ? '#ffffff' : textOn(color)) : 'var(--text-muted)'}
+                stroke={numberInside && stripe && !isSocketContact ? 'rgba(0,0,0,0.75)' : undefined}
+                strokeWidth={numberInside && stripe && !isSocketContact ? 2 : undefined}
+                paintOrder="stroke"
               >
                 {pinNumber}
               </text>
