@@ -9,21 +9,6 @@ import { AssemblyTextEditor } from './components/AssemblyTextEditor'
 import { displayConnectorName, shortConnectorRef } from './utils/connectorLabels'
 import './App.css'
 
-const VIEW_STORAGE_KEY = 'loomcraft-app-view'
-
-function loadPersistedView() {
-  try {
-    const raw = localStorage.getItem(VIEW_STORAGE_KEY)
-    if (raw === 'render') return 'render'
-    if (raw === 'split') return 'split'
-    // Legacy Project / Single Connector / cable tab names all map to Assembly.
-    if (raw === 'assembly' || raw === 'cable' || raw === 'project' || raw === 'single') return 'assembly'
-    return 'assembly'
-  } catch {
-    return 'assembly'
-  }
-}
-
 export default function App() {
   const {
     connector,
@@ -81,7 +66,6 @@ export default function App() {
     customConnectors,
   } = useCableAssemblyState()
 
-  const [mode, setMode] = useState(loadPersistedView)
   const [saveName, setSaveName] = useState('')
   const [showSaveInput, setShowSaveInput] = useState(false)
   const [showSavedList, setShowSavedList] = useState(false)
@@ -92,25 +76,35 @@ export default function App() {
   const [selectedConnectorIndices, setSelectedConnectorIndices] = useState([])
   const fileInputRef = React.useRef(null)
 
-  const isSplit = mode === 'split'
-  const isRender = mode === 'render'
-  /** Editing chrome (sidebar, YAML, pin panel) shows in Assembly and Split. */
-  const isAssembly = mode === 'assembly' || isSplit
-  const selectedPin = isAssembly ? selectedCablePin : null
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIEW_STORAGE_KEY, mode)
-    } catch {
-      /* ignore quota / private-mode failures */
-    }
-  }, [mode])
+  const selectedPin = selectedCablePin
 
   // Connector 0 is the base; entries 1..N come from `cableConnectorTypes`.
   const cableConnectorsList = useMemo(
     () => [connector, ...cableConnectorTypes],
     [connector, cableConnectorTypes]
   )
+
+  /** Render view: a female (socket) D-sub shows its mating face, the mirror of the pin face. */
+  const renderConnectorsList = useMemo(
+    () => cableConnectorsList.map((c, i) => (
+      c && c.shape === 'dsub' && /^(f|female|socket|receptacle)/i.test(getGenderAt(i) || '')
+        ? { ...c, mirrored: true }
+        : c
+    )),
+    [cableConnectorsList, getGenderAt]
+  )
+
+  /** A pin clicked in the render selects the same pin in the editor (row highlight + pin panel). */
+  const handleRenderPinSelect = useCallback((connectorIndex, pinNumber) => {
+    if (connectorIndex == null) {
+      setSelectedCablePin(null)
+      return
+    }
+    setLinkingFrom(null)
+    setSelectedCablePin({ connectorIndex, pinNumber })
+    setSelectedConnectorIndex(connectorIndex)
+    setSelectedConnectorIndices([connectorIndex])
+  }, [setSelectedCablePin])
 
   const effectiveConnectorIndex = selectedPin?.connectorIndex ?? null
 
@@ -144,22 +138,6 @@ export default function App() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [linkingFrom])
-
-  const goAssembly = useCallback(() => {
-    setMode('assembly')
-  }, [])
-
-  const goSplit = useCallback(() => {
-    setMode('split')
-  }, [])
-
-  const goRender = useCallback(() => {
-    setMode('render')
-    setSelectedCablePin(null)
-    setLinkingFrom(null)
-    setSelectedConnectorIndex(null)
-    setSelectedConnectorIndices([])
-  }, [setSelectedCablePin])
 
   const handleSaveAs = () => {
     if (saveName.trim()) {
@@ -312,48 +290,11 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1 className="app-title">LoomCraft</h1>
-        <p className="app-subtitle">
-          {isRender
-            ? 'Finished harness — every connector drawing and every wire, read-only'
-            : isSplit
-              ? 'Edit on the left, see the finished harness update on the right'
-              : 'Build a cable assembly — add connectors, click a pin, then click its match to link them'}
-        </p>
+        <div className="app-brand" title="Edit on the left, see the finished harness on the right — click any pin in the render for its details">
+          <img className="app-logo" src="/favicon.svg" alt="" width="28" height="28" />
+          <h1 className="app-title">LoomCraft</h1>
+        </div>
         <div className="app-toolbar">
-          <div className="mode-toggle-wrap" role="tablist" aria-label="View mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'assembly'}
-              aria-pressed={mode === 'assembly'}
-              className={`mode-toggle-btn ${mode === 'assembly' ? 'mode-toggle-active' : ''}`}
-              onClick={goAssembly}
-            >
-              Assembly
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isSplit}
-              aria-pressed={isSplit}
-              className={`mode-toggle-btn ${isSplit ? 'mode-toggle-active' : ''}`}
-              onClick={goSplit}
-            >
-              Split
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isRender}
-              aria-pressed={isRender}
-              className={`mode-toggle-btn ${isRender ? 'mode-toggle-active' : ''}`}
-              onClick={goRender}
-            >
-              Render
-            </button>
-          </div>
-
           <div className="toolbar-right-group">
             <div className="assembly-name-wrap">
               <label htmlFor="assembly-name">Assembly</label>
@@ -367,11 +308,9 @@ export default function App() {
               />
             </div>
 
-            {isAssembly && (
-              <button type="button" className="btn-reset-all" onClick={handleResetAllCable}>
-                Reset all pins
-              </button>
-            )}
+            <button type="button" className="btn-reset-all" onClick={handleResetAllCable}>
+              Reset all pins
+            </button>
           </div>
 
           <div className="save-load-wrap">
@@ -484,7 +423,7 @@ export default function App() {
         )}
       </header>
 
-      {isAssembly && linkingFrom && (
+      {linkingFrom && (
         <div className="linking-banner" role="status">
           <span className="linking-banner-dot" aria-hidden />
           <span>Linking mode active — click a target pin on another connector, or press Esc to cancel.</span>
@@ -494,53 +433,43 @@ export default function App() {
       )}
 
       <main className="app-main">
-        {isAssembly && (
-          <ConnectorLibrarySidebar
-            connectors={cableConnectorsList}
-            groups={assemblyGroups}
-            getInstanceNameAt={getInstanceNameAt}
-            getGroupIdAt={getGroupIdAt}
-            selectedIndex={focusedConnectorIndex}
-            selectedIndices={selectedConnectorIndices}
-            onSelectConnector={(index, e) => {
-              const additive = e?.shiftKey || e?.metaKey || e?.ctrlKey
-              if (additive) {
-                setSelectedConnectorIndices((prev) => {
-                  const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
-                  return next.length ? next : [index]
-                })
-                setSelectedConnectorIndex(index)
-                return
-              }
+        <ConnectorLibrarySidebar
+          connectors={cableConnectorsList}
+          groups={assemblyGroups}
+          getInstanceNameAt={getInstanceNameAt}
+          getGroupIdAt={getGroupIdAt}
+          selectedIndex={focusedConnectorIndex}
+          selectedIndices={selectedConnectorIndices}
+          onSelectConnector={(index, e) => {
+            const additive = e?.shiftKey || e?.metaKey || e?.ctrlKey
+            if (additive) {
+              setSelectedConnectorIndices((prev) => {
+                const next = prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
+                return next.length ? next : [index]
+              })
               setSelectedConnectorIndex(index)
-              setSelectedConnectorIndices([index])
-            }}
-            onRenameConnector={setConnectorName}
-            onChangeType={openChangePicker}
-            onRemove={removeConnector}
-            onMoveGroup={setConnectorGroup}
-            onAddConnector={openAddPicker}
-            onAddGroup={addAssemblyGroup}
-            onRenameGroup={renameAssemblyGroup}
-            onDeleteGroup={deleteAssemblyGroup}
-            onAutoArrange={handleAutoArrange}
-          />
-        )}
+              return
+            }
+            setSelectedConnectorIndex(index)
+            setSelectedConnectorIndices([index])
+          }}
+          onRenameConnector={setConnectorName}
+          onChangeType={openChangePicker}
+          onRemove={removeConnector}
+          onMoveGroup={setConnectorGroup}
+          onAddConnector={openAddPicker}
+          onAddGroup={addAssemblyGroup}
+          onRenameGroup={renameAssemblyGroup}
+          onDeleteGroup={deleteAssemblyGroup}
+          onAutoArrange={handleAutoArrange}
+        />
 
         <div className="app-workspace">
-        <div className={`app-canvas${isRender ? ' app-canvas-render' : ''}${isSplit ? ' app-canvas-split' : ''}`}>
+        <div className="app-canvas app-canvas-split">
           {!isHydrated ? (
             <div className="app-loading" role="status" aria-live="polite">
               <p>Loading assembly…</p>
             </div>
-          ) : isRender ? (
-            <HarnessRenderView
-              connectors={cableConnectorsList}
-              getPinStateAt={getPinStateAt}
-              pinLinks={pinLinks}
-              getInstanceNameAt={getInstanceNameAt}
-              getLinkedPin={getLinkedPin}
-            />
           ) : (
             <>
               <div className="app-split-pane">
@@ -582,32 +511,29 @@ export default function App() {
                   </div>
                 )}
               </div>
-              {isSplit && (
-                <div className="app-split-pane app-split-pane-render">
-                  <HarnessRenderView
-                    connectors={cableConnectorsList}
-                    getPinStateAt={getPinStateAt}
-                    pinLinks={pinLinks}
-                    getInstanceNameAt={getInstanceNameAt}
-                    getLinkedPin={getLinkedPin}
-                    focusPin={selectedCablePin}
-                  />
-                </div>
-              )}
+              <div className="app-split-pane app-split-pane-render">
+                <HarnessRenderView
+                  connectors={renderConnectorsList}
+                  onPinSelect={handleRenderPinSelect}
+                  getPinStateAt={getPinStateAt}
+                  pinLinks={pinLinks}
+                  getInstanceNameAt={getInstanceNameAt}
+                  getLinkedPin={getLinkedPin}
+                  focusPin={selectedCablePin}
+                />
+              </div>
             </>
           )}
         </div>
-        {isAssembly && (
-          <AssemblyTextEditor
-            snapshot={harnessSnapshot}
-            selectedDesignator={focusedDesignator}
-            customConnectors={customConnectors}
-            onApplyDraft={applyHarness}
-          />
-        )}
+        <AssemblyTextEditor
+          snapshot={harnessSnapshot}
+          selectedDesignator={focusedDesignator}
+          customConnectors={customConnectors}
+          onApplyDraft={applyHarness}
+        />
         </div>
 
-        {isAssembly && selectedPin != null && (
+        {selectedPin != null && (
           <PinSidePanel
             pinNumber={selectedPin.pinNumber}
             pinState={selectedPinState}

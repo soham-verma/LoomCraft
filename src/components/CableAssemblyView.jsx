@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react'
 import { ConnectorIcon } from './ConnectorPicker'
 import { LAYOUT, cardHeightFor, computeDefaultLayout } from '../connectors/autoLayout'
 import { displayConnectorName, shortConnectorRef } from '../utils/connectorLabels'
+import { panForZoomAround, wheelZoomFactor } from '../utils/viewportZoom'
 import { AssemblyContextMenu } from './AssemblyContextMenu'
 import './CableAssemblyView.css'
 
@@ -327,12 +328,46 @@ function CableAssemblyViewImpl({
     setRenameMenu(false)
   }, [])
 
+  /**
+   * Zoom by `factor`, keeping the content under viewport point (x, y) still.
+   * Reads and writes the refs directly so a burst of wheel events between
+   * renders compounds correctly instead of using a stale pan.
+   */
+  const zoomAround = useCallback((factor, x, y) => {
+    const z = zoomRef.current
+    const next = clamp(z * factor, MIN_ZOOM, MAX_ZOOM)
+    if (next === z) return
+    const nextPan = panForZoomAround(z, panRef.current, next, x, y)
+    zoomRef.current = next
+    panRef.current = nextPan
+    setZoom(next)
+    setPan(nextPan)
+  }, [])
+
+  const zoomAroundCenter = useCallback((factor) => {
+    const el = viewportRef.current
+    if (!el) return
+    zoomAround(factor, el.clientWidth / 2, el.clientHeight / 2)
+  }, [zoomAround])
+
   const handleWheel = useCallback((e) => {
     e.preventDefault()
     closeMenu()
-    const delta = -e.deltaY * 0.0012
-    setZoom((z) => clamp(z + delta, MIN_ZOOM, MAX_ZOOM))
-  }, [closeMenu])
+    const el = viewportRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    zoomAround(wheelZoomFactor(e, rect.height), e.clientX - rect.left, e.clientY - rect.top)
+  }, [closeMenu, zoomAround])
+
+  const hasLayout = layout != null
+  // Native non-passive listener: React's onWheel is passive, so its
+  // preventDefault can't stop the page (or browser pinch-zoom) from moving.
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => el.removeEventListener('wheel', handleWheel)
+  }, [handleWheel, hasLayout])
 
   useEffect(() => {
     const onDown = (e) => {
@@ -418,7 +453,9 @@ function CableAssemblyViewImpl({
         const dx = e.clientX - lastPosRef.current.x
         const dy = e.clientY - lastPosRef.current.y
         lastPosRef.current = { x: e.clientX, y: e.clientY }
-        setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
+        const nextPan = { x: panRef.current.x + dx, y: panRef.current.y + dy }
+        panRef.current = nextPan
+        setPan(nextPan)
         return
       }
       const m = marqueeRef.current
@@ -497,9 +534,11 @@ function CableAssemblyViewImpl({
     }
   }, [zoom, onMoveConnector])
 
-  const zoomIn = () => setZoom((z) => clamp(z * 1.2, MIN_ZOOM, MAX_ZOOM))
-  const zoomOut = () => setZoom((z) => clamp(z / 1.2, MIN_ZOOM, MAX_ZOOM))
+  const zoomIn = () => zoomAroundCenter(1.2)
+  const zoomOut = () => zoomAroundCenter(1 / 1.2)
   const resetView = () => {
+    zoomRef.current = 1
+    panRef.current = { x: 0, y: 0 }
     setZoom(1)
     setPan({ x: 0, y: 0 })
   }
@@ -844,7 +883,6 @@ function CableAssemblyViewImpl({
       <div
         className={`cable-viewport${dragLink ? ' cable-viewport-pin-linking' : ''}${spacePan ? ' cable-viewport-space-pan' : ''}${marquee ? ' cable-viewport-marquee' : ''}`}
         ref={viewportRef}
-        onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onContextMenu={handleContextMenu}
         onAuxClick={(e) => { if (e.button === 1) e.preventDefault() }}

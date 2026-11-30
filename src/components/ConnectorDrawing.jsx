@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react'
-import { getPinPositions, getConnectorBounds, pinRadiusFor, getCircularLayout, circularShellPath } from '../connectors/connectorGeometry'
+import { getPinPositions, getConnectorBounds, pinRadiusFor, getCircularLayout, getBodyGeometry } from '../connectors/connectorGeometry'
+import { ConnectorBody } from './ConnectorBody'
 import './ConnectorView.css'
 
 export function ConnectorDrawingDefs({ prefix = 'cd' }) {
@@ -58,8 +59,9 @@ export function useConnectorDrawingModel(connector) {
       pinR: pinRadiusFor(connector),
       circular: isCircular ? getCircularLayout(connector) : null,
       socketPins: new Set(Array.isArray(connector.socketPins) ? connector.socketPins : []),
+      allSockets: !!connector.mirrored,
+      body: getBodyGeometry(connector, positions),
       polarized: !!connector.polarized,
-      isBarrel: connector.shape === 'jack35mm' && !!connector.barrel,
     }
   }, [connector])
 }
@@ -80,34 +82,10 @@ function ConnectorDrawingImpl({
   const model = modelProp || computed
   if (!connector || !model?.bounds) return null
 
-  const { positions, bounds, shape, pinR, circular, polarized, isBarrel } = model
+  const { positions, bounds, shape, pinR, circular, polarized } = model
   const socketPins = model.socketPins ?? new Set()
+  const body = model.body ?? null
   const numberInside = !!circular
-
-  const jackBands = (() => {
-    if (shape !== 'jack35mm' || isBarrel || positions.length < 2) return []
-    const sorted = [...positions].sort((a, b) => a.x - b.x)
-    const bands = []
-    for (let i = 0; i < sorted.length - 1; i++) {
-      bands.push((sorted[i].x + sorted[i + 1].x) / 2)
-    }
-    return bands
-  })()
-
-  const trianglePath =
-    shape === 'power3Triangle' && positions.length === 3
-      ? (() => {
-          const cx = positions.reduce((s, p) => s + p.x, 0) / 3
-          const cy = positions.reduce((s, p) => s + p.y, 0) / 3
-          const r = Math.max(...positions.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 14
-          const angles = [-90, 150, 30].map((deg) => (deg * Math.PI) / 180)
-          const verts = angles.map((a) => ({
-            x: cx + r * Math.cos(a) - bounds.x,
-            y: cy + r * Math.sin(a) - bounds.y,
-          }))
-          return `M ${verts[0].x} ${verts[0].y} L ${verts[1].x} ${verts[1].y} L ${verts[2].x} ${verts[2].y} Z`
-        })()
-      : null
 
   const handlePinKey = (e, pinNumber) => {
     if (!interactive || !onSelectPin) return
@@ -124,142 +102,10 @@ function ConnectorDrawingImpl({
       className={`connector-drawing${interactive ? '' : ' connector-drawing-readonly'}`}
       transform={`translate(${originX}, ${originY})`}
     >
+      {body && <ConnectorBody body={body} fill={fill} />}
+      {!body && (
       <g className="connector-shell-group" transform={`translate(${bounds.x}, ${bounds.y})`}>
-        {shape === 'xtBullet' ? (
-          <>
-            <rect
-              className="connector-shell"
-              x={0}
-              y={0}
-              width={bounds.width}
-              height={bounds.height}
-              rx={10}
-              ry={10}
-              fill={fill('shell')}
-              stroke="var(--border)"
-              strokeWidth="2"
-            />
-            {positions.map((p) => (
-              <circle
-                key={p.pinNumber}
-                cx={p.x - bounds.x}
-                cy={p.y - bounds.y}
-                r={pinR + 3}
-                fill={fill('bullet')}
-                stroke="#4a3c1c"
-                strokeWidth="1"
-              />
-            ))}
-          </>
-        ) : shape === 'jack35mm' ? (
-          <>
-            {isBarrel ? (
-              <>
-                <rect
-                  className="connector-shell"
-                  x={bounds.height / 2}
-                  y={bounds.height * 0.18}
-                  width={bounds.width - bounds.height / 2}
-                  height={bounds.height * 0.64}
-                  rx={4}
-                  fill={fill('barrel')}
-                  stroke="var(--border)"
-                  strokeWidth="1.5"
-                />
-                <circle
-                  cx={bounds.height / 2}
-                  cy={bounds.height / 2}
-                  r={bounds.height / 2}
-                  fill={fill('barrel')}
-                  stroke="var(--border)"
-                  strokeWidth="1.5"
-                />
-                <circle
-                  cx={bounds.height / 2}
-                  cy={bounds.height / 2}
-                  r={bounds.height / 5}
-                  fill="#20262e"
-                />
-              </>
-            ) : (
-              <>
-                <rect
-                  className="connector-shell"
-                  x={0}
-                  y={0}
-                  width={bounds.width}
-                  height={bounds.height}
-                  rx={bounds.height / 2}
-                  ry={bounds.height / 2}
-                  fill={fill('shell')}
-                  stroke="var(--border)"
-                  strokeWidth="2"
-                />
-                {jackBands.map((bx, i) => (
-                  <line
-                    key={i}
-                    x1={bx - bounds.x}
-                    x2={bx - bounds.x}
-                    y1={2}
-                    y2={bounds.height - 2}
-                    stroke="#0d1117"
-                    strokeWidth="2.5"
-                    opacity="0.7"
-                  />
-                ))}
-                <circle
-                  cx={bounds.height / 2}
-                  cy={bounds.height / 2}
-                  r={bounds.height / 2 - 3}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.15)"
-                  strokeWidth="1.5"
-                />
-              </>
-            )}
-          </>
-        ) : shape === 'power3Triangle' && trianglePath ? (
-          <path
-            className="connector-shell"
-            d={trianglePath}
-            fill={fill('shell')}
-            stroke="var(--border)"
-            strokeWidth="2"
-          />
-        ) : circular ? (
-          <>
-            <path
-              className="connector-shell"
-              d={circularShellPath({
-                cx: circular.cx - bounds.x,
-                cy: circular.cy - bounds.y,
-                shellR: circular.shellR,
-                keyway: circular.keyway
-                  ? {
-                      x: circular.keyway.x - bounds.x,
-                      y: circular.keyway.y - bounds.y,
-                      width: circular.keyway.width,
-                      height: circular.keyway.height,
-                    }
-                  : null,
-              })}
-              fill={fill('shell')}
-              stroke="var(--border)"
-              strokeWidth="2"
-            />
-            {circular.ringRadii.filter((rad) => rad > 0).map((rad, i) => (
-              <circle
-                key={i}
-                cx={circular.cx - bounds.x}
-                cy={circular.cy - bounds.y}
-                r={rad}
-                fill="none"
-                stroke="rgba(255,255,255,0.12)"
-                strokeWidth="1"
-              />
-            ))}
-          </>
-        ) : shape === 'singleRow' ? (
+        {shape === 'singleRow' ? (
           <rect
             className="connector-shell"
             x={0}
@@ -290,6 +136,7 @@ function ConnectorDrawingImpl({
           />
         )}
       </g>
+      )}
 
       <g>
         {positions.map(({ pinNumber, x, y }) => {
@@ -300,7 +147,10 @@ function ConnectorDrawingImpl({
           const linkedTo = getLinkInfo?.(pinNumber) ?? null
           const socketShape = shape !== 'xtBullet'
           const isPinOneSquare = polarized && pinNumber === 1
-          const isSocketContact = socketPins.has(pinNumber)
+          const isSocketContact = socketPins.has(pinNumber) || model.allSockets
+          const lab = body?.labels?.[pinNumber] ?? null
+          const inside = numberInside || !!lab?.inside
+          const outsideLabel = lab && !lab.inside ? { x: lab.x - x, y: lab.y - y } : null
           const stripe = state?.stripe || null
           const wireInfo = [state?.colorName, state?.gauge].filter(Boolean).join(' · ')
           const socketR = pinR + 3
@@ -323,6 +173,9 @@ function ConnectorDrawingImpl({
             >
               <title>{`Pin ${pinNumber}: ${label}${wireInfo ? ` — ${wireInfo}` : ''}`}</title>
               <g className="pin-zoom">
+                {body?.style === 'xt' && (
+                  <circle cx={0} cy={0} r={body.bulletR} fill={fill('bullet')} stroke="#4a3c1c" strokeWidth="1" />
+                )}
                 {socketShape && (
                   isPinOneSquare ? (
                     <rect
@@ -382,15 +235,42 @@ function ConnectorDrawingImpl({
                   <circle cx={0} cy={0} r={pinR + 4} fill="none" stroke="var(--accent)" strokeWidth="1" opacity="0.6" />
                 )}
               </g>
+              {outsideLabel && lab.leader && (
+                <line
+                  x1={lab.leader[0] - x}
+                  y1={lab.leader[1] - y}
+                  x2={lab.leader[2] - x}
+                  y2={lab.leader[3] - y}
+                  stroke="var(--text-muted)"
+                  strokeWidth="0.8"
+                  opacity="0.55"
+                  pointerEvents="none"
+                />
+              )}
+              {outsideLabel && lab.leg && (
+                <line
+                  x1={lab.leg[0] - x}
+                  y1={lab.leg[1] - y}
+                  x2={lab.leg[2] - x}
+                  y2={lab.leg[3] - y}
+                  stroke="#b9b3c9"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  pointerEvents="none"
+                />
+              )}
+              {outsideLabel && lab.badge && (
+                <circle cx={outsideLabel.x} cy={outsideLabel.y} r={7.5} fill="var(--bg-pin)" stroke="var(--border)" strokeWidth="1" pointerEvents="none" />
+              )}
               <text
-                className={`pin-number-label${numberInside ? ' pin-number-inside' : ''}`}
-                x={0}
-                y={numberInside ? 0 : -pinR - 4 - (shape !== 'xtBullet' ? 2 : 0)}
+                className={`pin-number-label${inside ? ' pin-number-inside' : ''}`}
+                x={outsideLabel ? outsideLabel.x : 0}
+                y={outsideLabel ? outsideLabel.y : inside ? 0 : -pinR - 4 - (shape !== 'xtBullet' ? 2 : 0)}
                 textAnchor="middle"
-                dominantBaseline={numberInside ? 'central' : undefined}
-                fill={numberInside ? (isSocketContact || stripe ? '#ffffff' : textOn(color)) : 'var(--text-muted)'}
-                stroke={numberInside && stripe && !isSocketContact ? 'rgba(0,0,0,0.75)' : undefined}
-                strokeWidth={numberInside && stripe && !isSocketContact ? 2 : undefined}
+                dominantBaseline={outsideLabel || inside ? 'central' : undefined}
+                fill={inside ? (isSocketContact || stripe ? '#ffffff' : textOn(color)) : outsideLabel?.badge ? 'var(--text)' : 'var(--text-muted)'}
+                stroke={inside && stripe && !isSocketContact ? 'rgba(0,0,0,0.75)' : undefined}
+                strokeWidth={inside && stripe && !isSocketContact ? 2 : undefined}
                 paintOrder="stroke"
               >
                 {pinNumber}

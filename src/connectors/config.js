@@ -9,6 +9,43 @@ export function pinLabels(n) {
   return Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, `Pin ${i + 1}`]))
 }
 
+/* ------------------------------------------------------------------------ */
+/* Standard wire colour codes                                                */
+/* ------------------------------------------------------------------------ */
+
+/** Wire colours, tuned to read on the dark canvas. */
+const WIRE = {
+  red: '#d62828',
+  black: '#1c1c1c',
+  white: '#f2f2f2',
+  orange: '#f28c28',
+  green: '#2e9e4f',
+  blue: '#2f6fd6',
+  brown: '#8b5a2b',
+  grey: '#9aa0a6',
+}
+
+const wire = (colorName, color, stripe) => (stripe ? { colorName, color, stripe } : { colorName, color })
+const RED = wire('RED', WIRE.red)
+const BLACK = wire('BLACK', WIRE.black)
+const WHITE = wire('WHITE', WIRE.white)
+
+/** DC power pair: pin 1 positive (red), pin 2 negative (black). */
+const POWER_PAIR = { 1: RED, 2: BLACK }
+
+/** Grey ribbon cable with the red edge stripe marking pin 1. */
+function ribbonPins(n) {
+  return Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i === 0 ? wire('RED (stripe)', WIRE.red) : wire('GREY', WIRE.grey)]))
+}
+
+/** Pixhawk-style JST GH (DS-009): pin 1 is +5 V (red), the last pin is GND (black). */
+function ghLabels(n) {
+  return { ...pinLabels(n), 1: '+5V', [n]: 'GND' }
+}
+function ghPins(n) {
+  return { 1: RED, [n]: BLACK }
+}
+
 function idcType(n) {
   const half = n / 2
   return {
@@ -22,6 +59,24 @@ function idcType(n) {
     rows: [half, half],
     totalPins: n,
     defaultLabels: pinLabels(n),
+    defaultPins: ribbonPins(n),
+  }
+}
+
+/** Molex Micro-Fit 3.0 dual row: row 1 = pins 1…n (latch side), row 2 = n+1…2n. */
+function molexDualType(cols) {
+  const pins = cols * 2
+  return {
+    id: `MOLEX_MICROFIT_2X${cols}`,
+    name: `Molex Micro-Fit 3.0 dual row 2×${cols} (${pins}-pin)`,
+    shape: 'singleRow',
+    layout: 'grid',
+    stagger: false,
+    numbering: 'row',
+    polarized: true,
+    rows: [cols, cols],
+    totalPins: pins,
+    defaultLabels: pinLabels(pins),
   }
 }
 
@@ -38,6 +93,8 @@ function header2Type(pins) {
     rows: [cols, cols],
     totalPins: pins,
     defaultLabels: pinLabels(pins),
+    // Usually mated with grey ribbon cable: red edge stripe on pin 1.
+    defaultPins: ribbonPins(pins),
   }
 }
 
@@ -152,7 +209,9 @@ export const CONNECTOR_TYPES = {
     shape: 'jack35mm',
     rows: [2],
     totalPins: 2,
-    defaultLabels: { 1: 'Tip', 2: 'Sleeve' },
+    // Mono TS.
+    defaultPins: { 1: WHITE, 2: BLACK },
+    defaultLabels: { 1: 'Signal (Tip)', 2: 'GND (Sleeve)' },
   },
   JACK_35MM_3: {
     id: 'JACK_35MM_3',
@@ -160,7 +219,9 @@ export const CONNECTOR_TYPES = {
     shape: 'jack35mm',
     rows: [3],
     totalPins: 3,
-    defaultLabels: { 1: 'Tip', 2: 'Ring', 3: 'Sleeve' },
+    // Stereo TRS: left white, right red (RCA convention), ground black.
+    defaultPins: { 1: WHITE, 2: RED, 3: BLACK },
+    defaultLabels: { 1: 'L (Tip)', 2: 'R (Ring)', 3: 'GND (Sleeve)' },
   },
   JACK_35MM_4: {
     id: 'JACK_35MM_4',
@@ -168,7 +229,9 @@ export const CONNECTOR_TYPES = {
     shape: 'jack35mm',
     rows: [4],
     totalPins: 4,
-    defaultLabels: { 1: 'Tip', 2: 'Ring1', 3: 'Ring2', 4: 'Sleeve' },
+    // TRRS headset, CTIA / AHJ pinout (OMTP swaps Ring 2 and Sleeve). Mic has no standard colour.
+    defaultPins: { 1: WHITE, 2: RED, 3: BLACK },
+    defaultLabels: { 1: 'L (Tip)', 2: 'R (Ring 1)', 3: 'GND (Ring 2)', 4: 'Mic (Sleeve)' },
   },
   USB2: {
     id: 'USB2',
@@ -176,7 +239,9 @@ export const CONNECTOR_TYPES = {
     shape: 'singleRow',
     rows: [4],
     totalPins: 4,
-    defaultLabels: { 1: 'VCC', 2: 'D-', 3: 'D+', 4: 'GND' },
+    // USB 2.0 cable colour code.
+    defaultPins: { 1: RED, 2: WHITE, 3: wire('GREEN', WIRE.green), 4: BLACK },
+    defaultLabels: { 1: 'VBUS (+5V)', 2: 'D−', 3: 'D+', 4: 'GND' },
   },
   POWER_3: {
     id: 'POWER_3',
@@ -185,6 +250,7 @@ export const CONNECTOR_TYPES = {
     layout: 'triangle',
     rows: [3],
     totalPins: 3,
+    defaultPins: { 1: RED, 2: BLACK },
     defaultLabels: { 1: 'VCC', 2: 'GND', 3: 'Signal' },
   },
   JST_GH_2: {
@@ -194,6 +260,8 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [2],
     totalPins: 2,
+    // Battery / power lead: red positive, black negative.
+    defaultPins: POWER_PAIR,
     defaultLabels: { 1: '+', 2: '−' },
   },
   JST_GH_3: {
@@ -203,7 +271,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [3],
     totalPins: 3,
-    defaultLabels: pinLabels(3),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(3),
+    defaultLabels: ghLabels(3),
   },
   JST_GH_4: {
     id: 'JST_GH_4',
@@ -212,7 +282,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [4],
     totalPins: 4,
-    defaultLabels: pinLabels(4),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(4),
+    defaultLabels: ghLabels(4),
   },
   JST_GH_5: {
     id: 'JST_GH_5',
@@ -221,7 +293,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [5],
     totalPins: 5,
-    defaultLabels: pinLabels(5),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(5),
+    defaultLabels: ghLabels(5),
   },
   JST_GH_6: {
     id: 'JST_GH_6',
@@ -230,7 +304,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [6],
     totalPins: 6,
-    defaultLabels: pinLabels(6),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(6),
+    defaultLabels: ghLabels(6),
   },
   JST_GH_8: {
     id: 'JST_GH_8',
@@ -239,7 +315,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [8],
     totalPins: 8,
-    defaultLabels: pinLabels(8),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(8),
+    defaultLabels: ghLabels(8),
   },
   JST_GH_10: {
     id: 'JST_GH_10',
@@ -248,7 +326,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [10],
     totalPins: 10,
-    defaultLabels: pinLabels(10),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(10),
+    defaultLabels: ghLabels(10),
   },
   JST_GH_12: {
     id: 'JST_GH_12',
@@ -257,7 +337,9 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [12],
     totalPins: 12,
-    defaultLabels: pinLabels(12),
+    // Pixhawk connector standard: pin 1 +5V, last pin GND.
+    defaultPins: ghPins(12),
+    defaultLabels: ghLabels(12),
   },
   JST_PH_2: {
     id: 'JST_PH_2',
@@ -266,6 +348,8 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [2],
     totalPins: 2,
+    // Battery / power lead: red positive, black negative.
+    defaultPins: POWER_PAIR,
     defaultLabels: { 1: '+', 2: '−' },
   },
   JST_PH_3: {
@@ -293,6 +377,8 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [2],
     totalPins: 2,
+    // Battery / power lead: red positive, black negative.
+    defaultPins: POWER_PAIR,
     defaultLabels: { 1: '+', 2: '−' },
   },
   JST_XH_3: {
@@ -320,6 +406,7 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [2],
     totalPins: 2,
+    defaultPins: POWER_PAIR,
     defaultLabels: { 1: 'VCC', 2: 'GND' },
   },
   MOLEX_MICROFIT_3: {
@@ -355,7 +442,9 @@ export const CONNECTOR_TYPES = {
     shape: 'xtBullet',
     rows: [2],
     totalPins: 2,
-    defaultLabels: { 1: '+', 2: '−' },
+    // Flat (square) end is positive / red, chamfered end negative / black.
+    defaultPins: POWER_PAIR,
+    defaultLabels: { 1: '+ (flat side)', 2: '− (chamfered side)' },
   },
   XT60: {
     id: 'XT60',
@@ -363,8 +452,21 @@ export const CONNECTOR_TYPES = {
     shape: 'xtBullet',
     rows: [2],
     totalPins: 2,
-    defaultLabels: { 1: '+', 2: '−' },
+    // Flat (square) end is positive / red, chamfered end negative / black.
+    defaultPins: POWER_PAIR,
+    defaultLabels: { 1: '+ (flat side)', 2: '− (chamfered side)' },
   },
+  XT90: {
+    id: 'XT90',
+    name: 'XT90 bullet (2-pin)',
+    shape: 'xtBullet',
+    rows: [2],
+    totalPins: 2,
+    // Flat (square) end is positive / red, chamfered end negative / black.
+    defaultPins: POWER_PAIR,
+    defaultLabels: { 1: '+ (flat side)', 2: '− (chamfered side)' },
+  },
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [`MOLEX_MICROFIT_2X${n}`, molexDualType(n)])),
   DC_BARREL_21: {
     id: 'DC_BARREL_21',
     name: 'DC barrel jack (2.1mm)',
@@ -372,6 +474,8 @@ export const CONNECTOR_TYPES = {
     barrel: true,
     rows: [2],
     totalPins: 2,
+    // Centre-positive, the usual convention for DC barrel plugs.
+    defaultPins: POWER_PAIR,
     defaultLabels: { 1: '+ Center', 2: '− Sleeve' },
   },
   RJ45: {
@@ -380,9 +484,20 @@ export const CONNECTOR_TYPES = {
     shape: 'singleRow',
     rows: [8],
     totalPins: 8,
+    // TIA-568B colour code (the common default; 568A swaps the orange and green pairs).
+    defaultPins: {
+      1: wire('WH/OR', WIRE.white, WIRE.orange),
+      2: wire('ORANGE', WIRE.orange),
+      3: wire('WH/GN', WIRE.white, WIRE.green),
+      4: wire('BLUE', WIRE.blue),
+      5: wire('WH/BL', WIRE.white, WIRE.blue),
+      6: wire('GREEN', WIRE.green),
+      7: wire('WH/BR', WIRE.white, WIRE.brown),
+      8: wire('BROWN', WIRE.brown),
+    },
     defaultLabels: {
-      1: 'TX+', 2: 'TX−', 3: 'RX+', 4: 'Unused',
-      5: 'Unused', 6: 'RX−', 7: 'Unused', 8: 'Unused',
+      1: 'TX+ (BI_DA+)', 2: 'TX− (BI_DA−)', 3: 'RX+ (BI_DB+)', 4: 'BI_DC+ (Gigabit)',
+      5: 'BI_DC− (Gigabit)', 6: 'RX− (BI_DB−)', 7: 'BI_DD+ (Gigabit)', 8: 'BI_DD− (Gigabit)',
     },
   },
   TERM_BLOCK_2: {
@@ -391,6 +506,7 @@ export const CONNECTOR_TYPES = {
     shape: 'singleRow',
     rows: [2],
     totalPins: 2,
+    defaultPins: POWER_PAIR,
     defaultLabels: { 1: 'VCC', 2: 'GND' },
   },
   TERM_BLOCK_3: {
@@ -408,6 +524,8 @@ export const CONNECTOR_TYPES = {
     polarized: true,
     rows: [3],
     totalPins: 3,
+    // JR colours (Futaba uses white / red / black for the same pins).
+    defaultPins: { 1: wire('ORANGE', WIRE.orange), 2: RED, 3: wire('BROWN', WIRE.brown) },
     defaultLabels: { 1: 'Signal', 2: '+5V (VCC)', 3: 'GND' },
   },
   DA15: {
@@ -426,6 +544,8 @@ export const CONNECTOR_TYPES = {
     stagger: true,
     rows: [5, 5, 5],
     totalPins: 15,
+    // VGA: red, green and blue video coax.
+    defaultPins: { 1: RED, 2: wire('GREEN', WIRE.green), 3: wire('BLUE', WIRE.blue) },
     defaultLabels: {
       1: 'R', 2: 'G', 3: 'B', 4: 'ID2', 5: 'GND',
       6: 'R GND', 7: 'G GND', 8: 'B GND', 9: '+5V', 10: 'GND',
@@ -546,8 +666,8 @@ export const CONNECTOR_GROUPS = [
   { label: 'JST GH', ids: ['JST_GH_2', 'JST_GH_3', 'JST_GH_4', 'JST_GH_5', 'JST_GH_6', 'JST_GH_8', 'JST_GH_10', 'JST_GH_12'] },
   { label: 'JST PH', ids: ['JST_PH_2', 'JST_PH_3', 'JST_PH_4'] },
   { label: 'JST XH', ids: ['JST_XH_2', 'JST_XH_3', 'JST_XH_4'] },
-  { label: 'Molex Micro-Fit', ids: ['MOLEX_MICROFIT_2', 'MOLEX_MICROFIT_3', 'MOLEX_MICROFIT_4', 'MOLEX_MICROFIT_6'] },
-  { label: 'Power', ids: ['POWER_3', 'XT30', 'XT60', 'DC_BARREL_21'] },
+  { label: 'Molex Micro-Fit', ids: ['MOLEX_MICROFIT_2', 'MOLEX_MICROFIT_3', 'MOLEX_MICROFIT_4', 'MOLEX_MICROFIT_6', ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => `MOLEX_MICROFIT_2X${n}`)] },
+  { label: 'Power', ids: ['POWER_3', 'XT30', 'XT60', 'XT90', 'DC_BARREL_21'] },
   { label: 'Networking', ids: ['RJ45'] },
   { label: 'Terminal blocks', ids: ['TERM_BLOCK_2', 'TERM_BLOCK_3'] },
   { label: 'Servo', ids: ['SERVO_3'] },

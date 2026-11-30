@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConnectorDrawing, ConnectorDrawingDefs } from './ConnectorDrawing'
 import { computeHarnessRenderLayout, RENDER_LAYOUT } from '../connectors/autoLayout'
 import { displayConnectorName } from '../utils/connectorLabels'
+import { panForZoomAround, wheelZoomFactor } from '../utils/viewportZoom'
 import './HarnessRenderView.css'
 
 const MIN_ZOOM = 0.25
@@ -126,6 +127,8 @@ function HarnessRenderViewImpl({
   getLinkedPin,
   /** In split view: the pin selected in the editor, mirrored here. */
   focusPin = null,
+  /** Tell the editor which pin was picked here (null when cleared). */
+  onPinSelect,
 }) {
   const viewportRef = useRef(null)
   const [zoom, setZoom] = useState(1)
@@ -198,22 +201,35 @@ function HarnessRenderViewImpl({
     return () => ro.disconnect()
   }, [fitToView])
 
+  /**
+   * Zoom by `factor`, keeping the content under viewport point (x, y) still.
+   * Reads and writes the refs directly so a burst of wheel events between
+   * renders compounds correctly instead of using a stale pan.
+   */
+  const zoomAround = useCallback((factor, x, y) => {
+    const z = zoomRef.current
+    const next = clamp(z * factor, MIN_ZOOM, MAX_ZOOM)
+    if (next === z) return
+    const nextPan = panForZoomAround(z, panRef.current, next, x, y)
+    zoomRef.current = next
+    panRef.current = nextPan
+    setZoom(next)
+    setPan(nextPan)
+  }, [])
+
+  const zoomAroundCenter = useCallback((factor) => {
+    const el = viewportRef.current
+    if (!el) return
+    zoomAround(factor, el.clientWidth / 2, el.clientHeight / 2)
+  }, [zoomAround])
+
   const handleWheel = useCallback((e) => {
     e.preventDefault()
     const el = viewportRef.current
     if (!el) return
     const rect = el.getBoundingClientRect()
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    const delta = -e.deltaY * 0.0012
-    setZoom((z) => {
-      const next = clamp(z + delta, MIN_ZOOM, MAX_ZOOM)
-      const wx = (mx - panRef.current.x) / z
-      const wy = (my - panRef.current.y) / z
-      setPan({ x: mx - wx * next, y: my - wy * next })
-      return next
-    })
-  }, [])
+    zoomAround(wheelZoomFactor(e, rect.height), e.clientX - rect.left, e.clientY - rect.top)
+  }, [zoomAround])
 
   useEffect(() => {
     const el = viewportRef.current
@@ -237,7 +253,9 @@ function HarnessRenderViewImpl({
       const dy = e.clientY - lastPosRef.current.y
       lastPosRef.current = { x: e.clientX, y: e.clientY }
       dragDistRef.current += Math.abs(dx) + Math.abs(dy)
-      setPan((p) => ({ x: p.x + dx, y: p.y + dy }))
+      const nextPan = { x: panRef.current.x + dx, y: panRef.current.y + dy }
+      panRef.current = nextPan
+      setPan(nextPan)
     }
     const handleUp = () => {
       draggingRef.current = false
@@ -251,19 +269,27 @@ function HarnessRenderViewImpl({
     }
   }, [])
 
+  const selectedRef = useRef(null)
+  selectedRef.current = selected
+
   const selectPin = useCallback((ci, pn) => {
     if (dragDistRef.current > 4) return
-    setSelected((prev) => (prev && prev.ci === ci && prev.pn === pn ? null : { ci, pn }))
-  }, [])
+    const prev = selectedRef.current
+    const next = prev && prev.ci === ci && prev.pn === pn ? null : { ci, pn }
+    setSelected(next)
+    onPinSelect?.(next ? next.ci : null, next ? next.pn : null)
+  }, [onPinSelect])
 
   const handleViewportClick = useCallback((e) => {
     if (dragDistRef.current > 4) return
     if (e.target.closest?.('.pin-group')) return
     setSelected(null)
-  }, [])
+    onPinSelect?.(null, null)
+  }, [onPinSelect])
 
+  // Mirror the editor's selection (and its clearing) here.
   useEffect(() => {
-    if (focusPin) setSelected({ ci: focusPin.connectorIndex, pn: focusPin.pinNumber })
+    setSelected(focusPin ? { ci: focusPin.connectorIndex, pn: focusPin.pinNumber } : null)
   }, [focusPin?.connectorIndex, focusPin?.pinNumber])
 
   // Drop the selection if its connector or pin no longer exists.
@@ -293,15 +319,15 @@ function HarnessRenderViewImpl({
     return null
   }
 
-  const zoomIn = () => setZoom((z) => clamp(z * 1.2, MIN_ZOOM, MAX_ZOOM))
-  const zoomOut = () => setZoom((z) => clamp(z / 1.2, MIN_ZOOM, MAX_ZOOM))
+  const zoomIn = () => zoomAroundCenter(1.2)
+  const zoomOut = () => zoomAroundCenter(1 / 1.2)
 
   if (!hasConnectors) {
     return (
       <div className="harness-render-view">
         <div className="harness-render-empty" role="status">
           <p>No connectors to render.</p>
-          <p className="harness-render-empty-hint">Add connectors in Assembly, then come back to see the harness.</p>
+          <p className="harness-render-empty-hint">Add a connector on the left to see it here.</p>
         </div>
       </div>
     )
@@ -311,7 +337,9 @@ function HarnessRenderViewImpl({
     <div className="harness-render-view">
       {!hasWires && (
         <div className="harness-render-banner" role="status">
-          No connections yet — link pins in Assembly to see wiring between these connectors.
+          {connectors.filter(Boolean).length < 2
+            ? 'Single connector — click any pin for its details, or add another connector to start wiring.'
+            : 'No connections yet — link pins on the left to see wiring between these connectors.'}
         </div>
       )}
       <div
@@ -413,8 +441,8 @@ function HarnessRenderViewImpl({
           connectors={connectors}
           getPinStateAt={getPinStateAt}
           getInstanceNameAt={getInstanceNameAt}
-          onSelect={(ci, pn) => setSelected({ ci, pn })}
-          onClose={() => setSelected(null)}
+          onSelect={(ci, pn) => { setSelected({ ci, pn }); onPinSelect?.(ci, pn) }}
+          onClose={() => { setSelected(null); onPinSelect?.(null, null) }}
         />
       )}
 

@@ -236,7 +236,7 @@ export function useCableAssemblyState() {
     const groups = sanitizeAssemblyGroups(saved.assemblyGroups)
     const validIds = new Set(groups.map((g) => g.id))
     const sanitized = sanitizeCableConnectors(saved.connectors, validIds)
-    if (sanitized) return sanitized.length ? sanitized : [emptyExtraConnector()]
+    if (sanitized) return sanitized
     if (saved.connectorTypeIdB && getConnectorType(saved.connectorTypeIdB)) {
       const overrides = saved.connectorB?.[saved.connectorTypeIdB]?.pinOverrides
       return [{
@@ -489,10 +489,7 @@ export function useCableAssemblyState() {
 
   const removeConnector = useCallback((connectorIndex) => {
     if (connectorIndex === 0) return
-    setCableConnectors((prev) => {
-      if (prev.length <= 1) return prev
-      return prev.filter((_, i) => i !== connectorIndex - 1)
-    })
+    setCableConnectors((prev) => prev.filter((_, i) => i !== connectorIndex - 1))
     setPinLinks((prev) => removeAndShiftLinks(prev, connectorIndex))
     setPositions((prev) => removeAndShiftPositions(prev, connectorIndex))
     setSelectedCablePin(null)
@@ -503,13 +500,11 @@ export function useCableAssemblyState() {
     const drop = new Set(
       [...new Set(indices || [])].filter((i) => i > 0 && i <= extraCount)
     )
-    if (extraCount - drop.size < 1) drop.delete(1)
     if (!drop.size) return
     const removed = [...drop].sort((a, b) => b - a)
     setCableConnectors((prev) => {
       const extraDrop = new Set(removed.map((i) => i - 1))
-      const next = prev.filter((_, i) => !extraDrop.has(i))
-      return next.length >= 1 ? next : prev
+      return prev.filter((_, i) => !extraDrop.has(i))
     })
     setPinLinks((prev) => {
       let next = prev
@@ -782,9 +777,7 @@ export function useCableAssemblyState() {
     const groups = sanitizeAssemblyGroups(next.assemblyGroups)
     const validIds = new Set(groups.map((g) => g.id))
     const sanitized = sanitizeCableConnectors(next.connectors, validIds)
-    const cableArr = sanitized && sanitized.length >= 1
-      ? sanitized
-      : [emptyExtraConnector()]
+    const cableArr = sanitized ?? [emptyExtraConnector()]
     setAssemblyGroups(groups)
     setCableConnectors(cableArr)
     const baseTypeId = baseTypeIdHint && getConnectorType(baseTypeIdHint) ? baseTypeIdHint : null
@@ -962,7 +955,7 @@ export function useCableAssemblyState() {
         gender: sanitizeSubtype(c.subtype),
       }
     })
-    setCableConnectors(extras.length ? extras : [emptyExtraConnector()])
+    setCableConnectors(extras)
 
     const nameToIndex = Object.fromEntries(resolved.map((c, i) => [c.designator, i]))
     const nextLinks = {}
@@ -976,8 +969,7 @@ export function useCableAssemblyState() {
       nextLinks[k] = v
       nextLinks[v] = k
     })
-    const extraForSanitize = extras.length ? extras : [emptyExtraConnector()]
-    setPinLinks(sanitizeLinks(nextLinks, first.typeId, extraForSanitize))
+    setPinLinks(sanitizeLinks(nextLinks, first.typeId, extras))
 
     const nextPos = {}
     resolved.forEach((c, newIdx) => {

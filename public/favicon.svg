@@ -1,8 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2">
-  <rect x="4" y="8" width="24" height="16" rx="2"/>
-  <circle cx="10" cy="12" r="1.5" fill="currentColor"/>
-  <circle cx="16" cy="12" r="1.5" fill="currentColor"/>
-  <circle cx="22" cy="12" r="1.5" fill="currentColor"/>
-  <circle cx="10" cy="20" r="1.5" fill="currentColor"/>
-  <circle cx="16" cy="20" r="1.5" fill="currentColor"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="lc-ring" x1="4" y1="6" x2="20" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#cbb6f2"/>
+      <stop offset="1" stop-color="#8a63d2"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="#0f0b1a"/>
+  <!-- three wires weaving out of the connector -->
+  <path d="M19 12.4C23.5 12.4 24.5 19.6 29 19.6" stroke="#ed7d31" stroke-width="2" stroke-linecap="round"/>
+  <path d="M19 19.6C23.5 19.6 24.5 12.4 29 12.4" stroke="#00b050" stroke-width="2" stroke-linecap="round"/>
+  <path d="M19.5 16H29" stroke="#e0dde8" stroke-width="2" stroke-linecap="round"/>
+  <!-- circular connector face with keyway -->
+  <circle cx="12" cy="16" r="8.2" fill="#1e1639" stroke="url(#lc-ring)" stroke-width="2.2"/>
+  <rect x="10.6" y="6.4" width="2.8" height="3" rx="0.6" fill="#1e1639"/>
+  <circle cx="12" cy="16" r="1.5" fill="#e0dde8"/>
+  <circle cx="12" cy="11.9" r="1.3" fill="#9b7bd4"/>
+  <circle cx="15.6" cy="18.1" r="1.3" fill="#9b7bd4"/>
+  <circle cx="8.4" cy="18.1" r="1.3" fill="#9b7bd4"/>
 </svg>

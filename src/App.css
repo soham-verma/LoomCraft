@@ -5,66 +5,46 @@
 }
 
 .app-header {
-  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
   flex-shrink: 0;
 }
 
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.app-logo {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
 .app-title {
-  margin: 0 0 4px 0;
-  font-size: 1.5rem;
+  margin: 0;
+  font-size: 1.1rem;
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.02em;
 }
 
-.app-subtitle {
-  margin: 0 0 16px 0;
-  font-size: 0.9rem;
-  color: var(--text-muted);
-}
-
 .app-toolbar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: flex-end;
+  gap: 12px;
   flex-wrap: wrap;
-}
-
-.mode-toggle-wrap {
-  display: flex;
-  gap: 4px;
-  border-bottom: 2px solid transparent;
-}
-
-.mode-toggle-btn {
-  padding: 8px 4px;
-  margin-right: 20px;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-  font-weight: 600;
-  transition: color 0.15s, border-color 0.15s;
-}
-
-.mode-toggle-btn:hover {
-  color: var(--text);
-}
-
-.mode-toggle-active {
-  background: transparent;
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-}
-
-.mode-toggle-active:hover {
-  background: transparent;
-  color: var(--accent-hover);
-  border-bottom-color: var(--accent-hover);
 }
 
 .toolbar-right-group {
@@ -517,6 +497,112 @@
   letter-spacing: 0.06em;
 }
 
+.connector-library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.connector-library-head .connector-library-title {
+  margin: 0;
+}
+
+.connector-library-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.connector-library-collapse:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.connector-library-collapse:focus-visible,
+.connector-library-rail-chip:focus-visible,
+.connector-library-rail-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.connector-library-sidebar.connector-library-rail {
+  width: 52px;
+  padding: 12px 6px;
+  align-items: center;
+  gap: 10px;
+}
+
+.connector-library-rail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.connector-library-rail-chip {
+  width: 38px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-dark);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.connector-library-rail-chip:hover,
+.connector-library-rail-chip.is-selected {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.connector-library-rail-add {
+  width: 38px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1rem;
+  margin-top: auto;
+}
+
+.connector-library-rail-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .connector-library-sidebar.connector-library-rail {
+    width: 100%;
+    flex-direction: row;
+    padding: 8px 12px;
+  }
+  .connector-library-rail .connector-library-rail-list {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+  .connector-library-rail .connector-library-rail-add {
+    margin-top: 0;
+    margin-left: auto;
+  }
+}
+
 .connector-library-list {
   list-style: none;
   margin: 0 0 12px 0;
@@ -592,16 +678,37 @@
   color: var(--accent);
 }
 
-.connector-library-item-group {
-  max-width: 88px;
-  flex-shrink: 0;
-  margin-top: 2px;
-  padding: 2px 4px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 4px;
+.connector-library-item[draggable='true'] {
+  cursor: grab;
+}
+
+.connector-library-item[draggable='true']:active {
+  cursor: grabbing;
+}
+
+.connector-library-group {
+  border-radius: 8px;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.connector-library-group.is-drop-zone {
+  outline: 1px dashed var(--border);
+  outline-offset: 2px;
+}
+
+.connector-library-group.is-drop-target {
+  background: rgba(var(--accent-rgb), 0.12);
+  outline: 1px solid var(--accent);
+}
+
+.connector-library-group-empty {
+  margin: 4px 0 10px;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
   color: var(--text-muted);
-  font-size: 0.65rem;
+  font-size: 0.72rem;
+  text-align: center;
 }
 
 .connector-library-rename-input {
@@ -855,7 +962,6 @@
 }
 
 /* Focus visibility for keyboard navigation. */
-.mode-toggle-btn:focus-visible,
 .btn-add-connector:focus-visible,
 .btn-remove-connector:focus-visible,
 .btn-reset-all:focus-visible,
@@ -874,6 +980,26 @@
 
 /* Responsive layout: stack canvas and side panel on small screens. */
 @media (max-width: 720px) {
+  .app-header {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .app-toolbar {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .toolbar-right-group {
+    margin-left: 0;
+    width: 100%;
+  }
+  .assembly-name-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+  .assembly-name-input {
+    flex: 1;
+    min-width: 0;
+  }
   .app-main {
     flex-direction: column;
     overflow: auto;
@@ -905,4 +1031,23 @@
   .linking-banner-src {
     margin-left: 0;
   }
+}
+
+/* Split layout: the editor canvas fills its pane instead of a fixed 620px. */
+.app-canvas-split > .app-split-pane:first-child {
+  display: flex;
+  overflow: hidden;
+}
+
+.app-canvas-split > .app-split-pane:first-child > .cable-assembly-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-canvas-split > .app-split-pane:first-child .cable-viewport {
+  flex: 1;
+  height: auto;
+  min-height: 420px;
 }
